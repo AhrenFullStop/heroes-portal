@@ -132,6 +132,8 @@ export function parseMentorTurn(raw: string): ChatTurn {
   return { reply: cleaned, actions: [] };
 }
 
+const FALLBACK_MODEL = process.env.AI_FALLBACK_MODEL || 'gemini/gemini-2.5-flash';
+
 export async function callMentorModel(ctx: MentorContext, history: { role: string; content: string }[], userMessage: string): Promise<string> {
   const key = process.env.AI_PROXY_KEY;
   if (!key) throw new Error('AI_PROXY_KEY not configured');
@@ -143,33 +145,42 @@ export async function callMentorModel(ctx: MentorContext, history: { role: strin
     { role: 'user', content: userMessage },
   ];
 
-  const res = await fetch(`${AI_PROXY_BASE_URL}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${key}`,
-    },
-    body: JSON.stringify({
-      model: AI_MODEL,
-      messages,
-      max_tokens: 1500,
-      temperature: 0.4,
-      stream: false,
-    }),
-  });
-
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new Error(`AI proxy ${res.status}: ${body.slice(0, 300)}`);
+  async function attempt(model: string): Promise<string> {
+    const res = await fetch(`${AI_PROXY_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        max_tokens: 1500,
+        temperature: 0.4,
+        stream: false,
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new Error(`AI proxy ${res.status} (${model}): ${body.slice(0, 300)}`);
+    }
+    const data = await res.json() as any;
+    const msg = data?.choices?.[0]?.message;
+    const content = msg?.content;
+    if (typeof content === 'string' && content.length > 0) return content;
+    // Reasoning models can burn all tokens on reasoning_content and return null content.
+    if (msg?.reasoning_content) {
+      throw new Error('Model returned only reasoning (token limit) - retry with higher max_tokens');
+    }
+    throw new Error('Model returned empty content');
   }
 
-  const data = await res.json() as any;
-  const msg = data?.choices?.[0]?.message;
-  const content = msg?.content;
-  if (typeof content === 'string' && content.length > 0) return content;
-  // Reasoning models can burn all tokens on reasoning_content and return null content.
-  if (msg?.reasoning_content) {
-    throw new Error('Model returned only reasoning (token limit) - retry with higher max_tokens');
+  try {
+    return await attempt(AI_MODEL);
+  } catch (primaryErr) {
+    // Primary model down at the proxy -> degrade to the fallback so members keep a mentor.
+    console.error(`[ai] primary ${AI_MODEL} failed, falling back to ${FALLBACK_MODEL}:`, primaryErr instanceof Error ? primaryErr.message : primaryErr);
+    return attempt(FALLBACK_MODEL);
   }
-  throw new Error('Model returned empty content');
 }
+
