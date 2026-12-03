@@ -103,3 +103,6 @@ Sipho's account (sipho / heroes123) carries intentional demo state so the walkth
 - **No push notifications yet.** Streak reminders would need Web Push + a service worker — the highest-value next engagement feature.
 - **Messages polling is 5s** (no websockets) — fine for a small community, worth upgrading if it grows.
 - **Bra Hero avatar is Ahren-supplied art bundled as-is** — if a lighter small-size variant is wanted (24px message rows), we can derive one.
+
+## Known limits (honest list) — round 6 addendum
+- **Model outages degrade gracefully.** The mentor runs on `xgmi/Jupiter-320B-1000K` with automatic fallback to `gemini/gemini-2.5-flash`. During the Dec-3 staging-proxy outage (the whole `xgmi/` fleet returning 502 "Upstream request failed"), members kept a working mentor: fallback turns fired all actions (goals, money, coach escalation) with no raw-JSON leaks. Fallback adds ~10-15s per turn vs the primary's ~4s — noticeable but functional. Configurable via `AI_FALLBACK_MODEL` env.
