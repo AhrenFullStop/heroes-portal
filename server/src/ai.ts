@@ -159,6 +159,9 @@ export async function callMentorModel(ctx: MentorContext, history: { role: strin
         temperature: 0.4,
         stream: false,
       }),
+      // A hung upstream must not hang the member's chat: cap each attempt so the
+      // fallback chain can engage.
+      signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) {
       const body = await res.text().catch(() => '');

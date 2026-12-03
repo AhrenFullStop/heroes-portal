@@ -279,7 +279,14 @@ chatRouter.post('/', requireAuth, async (req: Request, res: Response, next: Next
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error('[chat] model call failed:', msg);
-      turn = { reply: 'Ai, the line to my brain dropped for a second. Try me again now.', actions: [] };
+      // NEVER persist outage text: it poisons every later turn's context (the
+      // model reads it and mimics the apology). Roll back the user row too so a
+      // retry starts clean, and fail loudly for the client's retry UI.
+      try {
+        await pool.query('DELETE FROM chat_messages WHERE id = $1', [saved.rows[0].id]);
+      } catch { /* best effort */ }
+      res.status(503).json({ error: 'Bra Hero is offline right now. Try again in a moment.' });
+      return;
     }
 
     const outcomes = await applyActions(userId, turn.actions);

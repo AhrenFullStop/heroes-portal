@@ -4,6 +4,8 @@ import { pool } from './db';
 // Idempotent demo seed, run at server boot after schema init + admin bootstrap.
 // Every insert is guarded (ON CONFLICT DO NOTHING / NOT EXISTS) so boots are repeatable.
 export async function seedDemoData(): Promise<void> {
+  // One-time purge: outage placeholder rows persisted by the old failure path.
+  await pool.query("DELETE FROM chat_messages WHERE role = 'assistant' AND content = 'Ai, the line to my brain dropped for a second. Try me again now.'");
   const alumni = [
     { username: 'sipho', display_name: 'Sipho Dlamini', password: 'heroes123' },
     { username: 'lindiwe', display_name: 'Lindiwe Mokoena', password: 'heroes123' },
