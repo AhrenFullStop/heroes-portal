@@ -182,6 +182,14 @@ export interface WorkoutLog {
   move_type_id: number | null;
   note: string | null;
   done_on: string;
+  weight_kg: number | null;
+  reps: number | null;
+}
+
+export interface MoveType {
+  id: number;
+  name: string;
+  is_custom: boolean;
 }
 
 export interface Opportunity {

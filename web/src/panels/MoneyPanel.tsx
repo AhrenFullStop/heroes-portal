@@ -52,8 +52,60 @@ function monthLabel(monthYear: string): string {
   return new Date(y, m - 1, 1).toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' });
 }
 
+/** Suggested monthly save: 10% of the month's leftover, min R50, rounded to the nearest R10. */
+function suggestMonthlySave(leftover: number): number {
+  const raw = leftover > 0 ? leftover * 0.1 : 0;
+  return Math.round(Math.max(raw, 50) / 10) * 10;
+}
+
+/** Future value at 6%/yr compounded monthly, one point per year for 10 years. */
+function compoundSeries(monthly: number): number[] {
+  const r = 0.06 / 12;
+  return Array.from({ length: 10 }, (_, i) => monthly * ((Math.pow(1 + r, 12 * (i + 1)) - 1) / r));
+}
+
 const field =
   'w-full min-h-11 bg-slate-100 rounded-xl px-3 py-2.5 text-sm text-slate-950 focus:outline-none focus:ring-2 focus:ring-amber-500/60 placeholder:text-slate-400';
+
+// ---- Compound-growth suggestion ----
+
+function CompoundSuggestion({ monthly, points }: { monthly: number; points: number[] }) {
+  const W = 200;
+  const H = 48;
+  const PAD = 2;
+  const max = points[points.length - 1] || 1;
+  const stepX = (W - PAD * 2) / (points.length - 1);
+  const coords = points.map((v, i) => {
+    const x = PAD + i * stepX;
+    const y = PAD + (H - PAD * 2) * (1 - v / max);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const area = `M0,${H} L${coords.join(' L')} L${W},${H} Z`;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="rounded-xl bg-amber-500/10 border border-amber-500/40 p-3"
+    >
+      <p className="text-xs font-bold text-amber-100 leading-relaxed">
+        Put away {money(monthly)} a month and in 10 years it could be ~{money(points[9])}.
+      </p>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="mt-2 w-full h-12"
+        role="img"
+        aria-label={`Growth of ${money(monthly)} a month over 10 years`}
+      >
+        <path d={area} fill="rgba(245,158,11,0.25)" />
+        <polyline points={coords.join(' ')} fill="none" stroke="#f59e0b" strokeWidth="2" />
+      </svg>
+      <p className="mt-1.5 text-[10px] font-bold uppercase tracking-[0.15em] text-amber-500/70">
+        Growing at 6% a year
+      </p>
+    </motion.div>
+  );
+}
 
 // ---- Savings goal card ----
 
@@ -729,13 +781,22 @@ export default function MoneyPanel({ onDismiss }: { onDismiss?: () => void }) {
                     )}
 
                     {justLogged && !formError && (
-                      <motion.p
-                        initial={{ opacity: 0, y: 4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        className="text-xs font-bold text-emerald-600 text-center"
-                      >
-                        Check-in saved for {monthLabel(justLogged)}.
-                      </motion.p>
+                      <div className="space-y-2">
+                        <motion.p
+                          initial={{ opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className="text-xs font-bold text-emerald-600 text-center"
+                        >
+                          Check-in saved for {monthLabel(justLogged)}.
+                        </motion.p>
+                        {(() => {
+                          const snapshot = snapshots.find((s) => s.month_year === justLogged);
+                          if (!snapshot) return null;
+                          const leftover = Number(snapshot.income) - spentOf(snapshot);
+                          const monthly = suggestMonthlySave(leftover);
+                          return <CompoundSuggestion monthly={monthly} points={compoundSeries(monthly)} />;
+                        })()}
+                      </div>
                     )}
                   </form>
                 </motion.div>

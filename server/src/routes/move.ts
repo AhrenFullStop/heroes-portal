@@ -48,9 +48,12 @@ moveRouter.post('/types', async (req: Request, res: Response, next: NextFunction
 moveRouter.get('/logs', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const logs = await q<WorkoutLog>(
-      `SELECT id, workout_id, move_type_id, note, done_on::text FROM workout_logs
-       WHERE user_id = $1 AND done_on >= (CURRENT_DATE - INTERVAL '29 days')
-       ORDER BY done_on DESC LIMIT 60`,
+      `SELECT wl.id, wl.workout_id, wl.move_type_id, wl.note, wl.done_on::text,
+              e.weight_kg::float AS weight_kg, e.reps AS reps
+       FROM workout_logs wl
+       LEFT JOIN move_logs_extras e ON e.move_log_id = wl.id
+       WHERE wl.user_id = $1 AND wl.done_on >= (CURRENT_DATE - INTERVAL '29 days')
+       ORDER BY wl.done_on DESC LIMIT 60`,
       [req.user!.id]
     );
     const weekRes = await pool.query<{ n: number }>(
