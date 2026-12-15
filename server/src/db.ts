@@ -106,6 +106,17 @@ export function initSchema(): Promise<void> {
   position integer NOT NULL DEFAULT 0
 )`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_workout_program_items_program ON workout_program_items(program_id)`);
+      // Backfill: legacy money summaries carrying the weak 'small slice' line get the
+      // upgraded suggestion sentence. Idempotent - matches the exact legacy suffix.
+      await pool.query(`
+        UPDATE money_snapshots
+        SET ai_summary = regexp_replace(
+          ai_summary,
+          'Even a small slice of that saved beats nothing\.',
+          'Put away a fixed slice every month and watch compound growth work over 10 years.'
+        )
+        WHERE ai_summary LIKE '%Even a small slice of that saved beats nothing.%'
+      `);
 // Legacy coach_messages is retired: escalations now create coach_cases rows and
       // coach conversations happen over direct_messages. Keep the old table for one
       // release so a rollback can still read history, then drop it in a later cut.
