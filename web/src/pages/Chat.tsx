@@ -293,7 +293,11 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
             animate={{ opacity: 1, y: 0 }}
             onClick={() => {
               const t = m as Turn;
-              if (t.failed) { setInput(t.content); send(t.content); }
+              if (!t.failed) return;
+              // Retry: drop the ghost first so resends don't stack "Not delivered" bubbles.
+              setMessages((prev) => prev.filter((x) => x.id !== t.id));
+              setInput('');
+              send(t.content);
             }}
             className={`flex items-start gap-2 ${m.role === 'user' ? 'justify-end' : 'justify-start'} ${((m as Turn).failed) ? 'cursor-pointer' : ''}`}
           >
