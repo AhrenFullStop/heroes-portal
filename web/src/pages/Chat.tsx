@@ -254,7 +254,8 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 24 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="fixed inset-0 z-40 bg-slate-950 flex flex-col pb-safe"
+            className="fixed inset-0 z-30 bg-slate-950 flex flex-col"
+            style={{ paddingBottom: 'var(--tabbar-h, 0px)' }}
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800/60">
               <div className="flex items-center gap-2 min-w-0">
@@ -346,14 +347,14 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
       <div className="px-4 pb-2">
         {/* Streak strip */}
         {streak && (
-          <div className="flex items-center gap-2 pb-2">
+          <div className="flex items-center gap-2 pb-2 min-w-0">
             <div
-              className={`flex items-center gap-1.5 text-xs font-bold ${
+              className={`flex items-center gap-1.5 text-xs font-bold shrink-0 ${
                 streak.streak > 0 ? 'text-amber-500' : 'text-slate-500'
               }`}
             >
               <Flame size={14} />
-              <span>{streak.streak}-day streak</span>
+              <span className="truncate">{streak.streak}-day streak</span>
             </div>
             {streak.today_done && (
               <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider font-bold text-emerald-400 bg-emerald-950/30 border border-emerald-900/40 rounded-full px-2 py-0.5">
@@ -424,7 +425,7 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={recording ? 'Listening...' : transcribing ? 'Transcribing…' : 'Type your message…'}
-              className="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-amber-500 placeholder:text-slate-600"
+              className="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-2xl px-4 py-3 text-[16px] focus:outline-none focus:border-amber-500 placeholder:text-slate-600"
             />
             <button
               type="submit"

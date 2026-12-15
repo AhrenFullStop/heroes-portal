@@ -313,13 +313,14 @@ function GoalCard({
 
       <div className="mt-2 space-y-0.5">
         {steps.map((s) => (
-          <button
+          <div
             key={s.id}
-            type="button"
-            onClick={() => toggleStep(s.id, !s.done)}
-            className="w-full min-h-11 flex items-center gap-3 px-2 py-1.5 rounded-xl text-left hover:bg-slate-50 active:bg-amber-50 transition-colors"
+            className="w-full min-h-11 flex items-center gap-3 px-2 py-1.5 rounded-xl text-left"
           >
-            <motion.span
+            <motion.button
+              type="button"
+              aria-label={s.done ? 'Mark step not done' : 'Mark step done'}
+              onClick={() => toggleStep(s.id, !s.done)}
               initial={false}
               animate={s.done ? { scale: [1, 1.35, 1] } : { scale: 1 }}
               transition={{ duration: 0.25 }}
@@ -338,7 +339,7 @@ function GoalCard({
                   </motion.span>
                 )}
               </AnimatePresence>
-            </motion.span>
+            </motion.button>
             <span
               className={`text-sm transition-colors ${
                 s.done ? 'line-through text-slate-400' : 'text-slate-800'
@@ -346,7 +347,7 @@ function GoalCard({
             >
               {s.label}
             </span>
-          </button>
+          </div>
         ))}
       </div>
 

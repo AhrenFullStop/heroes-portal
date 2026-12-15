@@ -61,6 +61,16 @@ body {
   scrollbar-width: none;
 }
 
+/* iOS Safari auto-zooms into inputs with font-size < 16px on focus (the iPhone 13
+   zoom/alignment bug Kolping hit). Force 16px form controls on mobile; iOS >=10
+   ignores maximum-scale/user-scalable so the meta viewport cannot fix this. */
+@media (max-width: 767px) {
+  input, textarea, select { font-size: 16px; }
+}
+
+/* Height of the mobile bottom tab bar; panels stop short of it so nav stays visible */
+:root { --tabbar-h: 0px; }
+
 /* Safe-area helpers for notched devices */
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom);

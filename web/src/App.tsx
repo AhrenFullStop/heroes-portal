@@ -17,7 +17,21 @@ const NAV: { id: Page; label: string; icon: typeof MessageSquare }[] = [
 ];
 
 
-export default function App() {
+export default function MobileTabbarMeasure() {
+  // Publish the mobile tab bar height so panel sheets can stop short of it.
+  useEffect(() => {
+    const el = document.getElementById('mobile-tabbar');
+    if (!el) return;
+    const set = () => document.documentElement.style.setProperty('--tabbar-h', `${el.offsetHeight}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return null;
+}
+
+function App() {
   const [user, setUser] = useState<User | null>(null);
   const [booting, setBooting] = useState(true);
   const [page, setPage] = useState<Page>('chat'); // reset below for admins
@@ -113,7 +127,7 @@ export default function App() {
         </div>
       )}
       <div className="flex-1 min-h-0 flex">
-      <nav className="hidden md:flex flex-col w-56 border-r border-slate-800/60 bg-slate-950 pt-[26px] pb-5">
+      <nav className="hidden md:flex flex-col w-56 relative z-50 border-r border-slate-800/60 bg-slate-950 pt-[26px] pb-5">
         <div className="flex items-center gap-3 px-5 mb-8">
           <img src="/brand/portrait.png" alt="" className="w-11 h-11 rounded-xl object-cover border border-slate-800" />
           <img src="/brand/wordmark.png" alt="HEROES" className="h-4 w-auto" />
@@ -172,8 +186,8 @@ export default function App() {
           </motion.div>
         </main>
 
-        {/* Mobile bottom tab bar */}
-        <nav className="md:hidden flex border-t border-slate-800/60 bg-slate-950/95 pb-[env(safe-area-inset-bottom)]">
+        {/* Mobile bottom tab bar - z-50 so it stays above panel sheets (z-40): nav never disappears */}
+        <nav id="mobile-tabbar" className="md:hidden flex relative z-50 border-t border-slate-800/60 bg-slate-950/95 pb-[env(safe-area-inset-bottom)]">
           {navItems.map((t) => {
             const Icon = t.icon;
             return (
@@ -193,6 +207,7 @@ export default function App() {
       </div>
 
       {/* Tools slide-up sheet */}
+      <MobileTabbarMeasure />
       <AnimatePresence>
         {page === 'tools' && (
           <motion.div
@@ -201,7 +216,8 @@ export default function App() {
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
             transition={{ type: 'spring', damping: 32, stiffness: 320 }}
-            className="fixed inset-0 z-50 flex flex-col bg-slate-950/95 backdrop-blur-md pt-safe"
+            className="fixed inset-0 z-40 flex flex-col bg-slate-950/95 backdrop-blur-md pt-safe"
+            style={{ paddingBottom: 'var(--tabbar-h, 0px)' }}
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800/60">
               <div>
