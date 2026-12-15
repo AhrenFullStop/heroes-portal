@@ -244,6 +244,65 @@ coachRouter.get('/cases/all', requireAdmin, async (_req: Request, res: Response,
   } catch (err) { next(err); }
 });
 
+// Coach engagement analytics for Eed: per-coach case load, claim-to-close
+// turnaround, first-response time (case created -> first coach DM), and DM volume.
+coachRouter.get('/analytics', requireAdmin, async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const rows = await q<{
+      coach_id: number; coach_name: string; username: string;
+      open_cases: number; claimed_cases: number; closed_cases: number;
+      avg_turnaround_hours: string | null; avg_first_response_hours: string | null;
+      dm_count: number;
+    }>(
+      `WITH coaches AS (
+         SELECT id, display_name, username FROM users WHERE role IN ('coach','admin')
+       ),
+       stats AS (
+         SELECT c.coach_id,
+                COUNT(*) FILTER (WHERE c.status = 'open') AS open_cases,
+                COUNT(*) FILTER (WHERE c.status = 'claimed') AS claimed_cases,
+                COUNT(*) FILTER (WHERE c.status = 'closed') AS closed_cases,
+                AVG(EXTRACT(EPOCH FROM (c.closed_at - c.claimed_at)) / 3600)
+                  FILTER (WHERE c.status = 'closed' AND c.closed_at IS NOT NULL AND c.claimed_at IS NOT NULL)
+                  AS avg_turnaround_hours
+         FROM coach_cases c
+         WHERE c.coach_id IS NOT NULL
+         GROUP BY c.coach_id
+       ),
+       first_resp AS (
+         SELECT cc.coach_id,
+                AVG(EXTRACT(EPOCH FROM (dm.first_at - cc.claimed_at)) / 3600) AS avg_first_response_hours
+         FROM coach_cases cc
+         JOIN LATERAL (
+           SELECT MIN(created_at) AS first_at FROM direct_messages
+           WHERE from_user = cc.coach_id AND to_user = cc.user_id
+         ) dm ON dm.first_at IS NOT NULL
+         WHERE cc.coach_id IS NOT NULL AND cc.claimed_at IS NOT NULL
+         GROUP BY cc.coach_id
+       ),
+       dm_vol AS (
+         SELECT from_user AS coach_id, COUNT(*) AS dm_count
+         FROM direct_messages
+         WHERE from_user IN (SELECT id FROM coaches)
+         GROUP BY from_user
+       )
+       SELECT co.id AS coach_id, co.display_name AS coach_name, co.username,
+              COALESCE(st.open_cases, 0) AS open_cases,
+              COALESCE(st.claimed_cases, 0) AS claimed_cases,
+              COALESCE(st.closed_cases, 0) AS closed_cases,
+              st.avg_turnaround_hours::text,
+              fr.avg_first_response_hours::text,
+              COALESCE(v.dm_count, 0) AS dm_count
+       FROM coaches co
+       LEFT JOIN stats st ON st.coach_id = co.id
+       LEFT JOIN first_resp fr ON fr.coach_id = co.id
+       LEFT JOIN dm_vol v ON v.coach_id = co.id
+       ORDER BY co.display_name`
+    );
+    res.json({ analytics: rows });
+  } catch (err) { next(err); }
+});
+
 // Coach list for the admin reallocate picker.
 coachRouter.get('/coaches', requireAdmin, async (_req: Request, res: Response, next: NextFunction) => {
   try {

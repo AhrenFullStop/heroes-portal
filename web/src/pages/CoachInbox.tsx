@@ -125,6 +125,8 @@ export function CoachDesk({ isAdmin, onOpenDm }: { isAdmin: boolean; onOpenDm?: 
         />
       ))}
 
+      {isAdmin && <CoachAnalytics />}
+
       {isAdmin && (
         <div className="pt-2">
           <button
@@ -319,6 +321,79 @@ function CaseDetail({
           </select>
         </div>
       )}
+    </div>
+  );
+}
+
+
+const ANALYTICS_ROWS = [
+  { key: 'open_cases', label: 'open' },
+  { key: 'claimed_cases', label: 'active' },
+  { key: 'closed_cases', label: 'closed' },
+  { key: 'dm_count', label: 'messages' },
+] as const;
+
+function CoachAnalytics() {
+  const [rows, setRows] = useState<{
+    coach_id: number; coach_name: string; username: string;
+    open_cases: number; claimed_cases: number; closed_cases: number;
+    avg_turnaround_hours: string | null; avg_first_response_hours: string | null;
+    dm_count: number;
+  }[] | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    api.get<{ analytics: typeof rows }>('/coach/analytics')
+      .then((r) => { if (alive) setRows(r.analytics ?? []); })
+      .catch(() => { if (alive) setRows([]); });
+    return () => { alive = false; };
+  }, []);
+
+  if (rows === null) return null;
+  if (rows.length === 0) return null;
+
+  function fmtHours(v: string | null): string {
+    if (v == null) return '—';
+    const h = Number(v);
+    if (!Number.isFinite(h)) return '—';
+    if (h < 1) return `${Math.round(h * 60)}m`;
+    if (h < 48) return `${h.toFixed(1)}h`;
+    return `${Math.round(h / 24)}d`;
+  }
+
+  return (
+    <div className="rounded-2xl border border-slate-800/60 bg-slate-900/40 overflow-hidden">
+      <div className="px-4 py-3 border-b border-slate-800/60">
+        <h3 className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">Coach engagement</h3>
+      </div>
+      <div className="overflow-x-auto no-scrollbar">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-left text-[9px] uppercase tracking-wider text-slate-500 border-b border-slate-800/60">
+              <th className="px-4 py-2 font-bold">Coach</th>
+              <th className="px-2 py-2 font-bold">Open</th>
+              <th className="px-2 py-2 font-bold">Active</th>
+              <th className="px-2 py-2 font-bold">Closed</th>
+              <th className="px-2 py-2 font-bold">Avg close</th>
+              <th className="px-2 py-2 font-bold">Avg 1st reply</th>
+              <th className="px-4 py-2 font-bold">Messages</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.coach_id} className="border-b border-slate-800/40 last:border-0">
+                <td className="px-4 py-2.5 font-bold text-slate-200 truncate max-w-[120px]">{r.coach_name}</td>
+                <td className="px-2 py-2.5 text-slate-400">{r.open_cases}</td>
+                <td className="px-2 py-2.5 text-amber-400 font-bold">{r.claimed_cases}</td>
+                <td className="px-2 py-2.5 text-slate-400">{r.closed_cases}</td>
+                <td className="px-2 py-2.5 text-slate-300">{fmtHours(r.avg_turnaround_hours)}</td>
+                <td className="px-2 py-2.5 text-slate-300">{fmtHours(r.avg_first_response_hours)}</td>
+                <td className="px-4 py-2.5 text-slate-400">{r.dm_count}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
