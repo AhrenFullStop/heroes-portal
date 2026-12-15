@@ -176,6 +176,7 @@ export interface Workout {
 export interface WorkoutLog {
   id: number;
   workout_id: number | null;
+  move_type_id: number | null;
   note: string | null;
   done_on: string;
 }

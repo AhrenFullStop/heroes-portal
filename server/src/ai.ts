@@ -22,6 +22,7 @@ export interface MentorContext {
   money_month: MoneySnapshot | null;
   workouts_this_week: number;
   open_challenge?: string;
+  opportunities?: { id: number; title: string; org: string; description: string | null }[];
   community_posts_7d?: number;
 }
 
@@ -47,6 +48,7 @@ Available action types (only when the conversation clearly calls for them):
 - {"type": "escalate_coach", "reason": "<why>"} - user needs a human HEROES coach (safety, crisis, or asks for one); in reply, tell them to open the Coach tab
 
 Rules:
+- The context may include "opportunities" (jobs, learnerships, bursaries). When the member's goals make one relevant, mention it BY NAME and tell them to check the Opportunities tab to apply.
 - Use the context below to reference their real goals, streak and money when relevant. If community_posts_7d is 0 and the moment feels natural, consider a community_pulse nudge. If open_challenge exists, reference it when they report back.
 - actions may be empty [] for plain conversation.
 - Keep "reply" under 120 words. Like a text from a big brother, not an essay.
@@ -184,6 +186,64 @@ export async function callMentorModel(ctx: MentorContext, history: { role: strin
     // Primary model down at the proxy -> degrade to the fallback so members keep a mentor.
     console.error(`[ai] primary ${AI_MODEL} failed, falling back to ${FALLBACK_MODEL}:`, primaryErr instanceof Error ? primaryErr.message : primaryErr);
     return attempt(FALLBACK_MODEL);
+  }
+}
+
+// Check-in cadence inference: one cheap non-streaming call, best effort.
+// NEVER throws - a null return just means the goal gets no reminders.
+export async function inferCheckinCadence(goalTitle: string, steps: string[], userMessage: string | null): Promise<number | null> {
+  const key = process.env.AI_PROXY_KEY;
+  if (!key) return null;
+
+  const prompt = [
+    `A member set this goal: "${goalTitle}"`,
+    steps.length > 0 ? `Steps: ${steps.join('; ')}` : '',
+    userMessage ? `In their own words: "${userMessage}"` : '',
+    '',
+    'Read the goal and reply with ONLY a JSON object {"checkin_days": <integer 1-90>} - a sensible follow-up cadence in days for this goal (e.g. weekly for saving goals, daily for training goals).',
+  ].filter((line) => line.length > 0).join('\n');
+
+  async function attempt(model: string): Promise<number | null> {
+    const res = await fetch(`${AI_PROXY_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: 200,
+        temperature: 0.2,
+        stream: false,
+      }),
+      // Same cap-per-attempt rule as the mentor call so the fallback engages.
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new Error(`AI proxy ${res.status} (${model}): ${body.slice(0, 300)}`);
+    }
+    const data = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
+    const content = data?.choices?.[0]?.message?.content;
+    if (typeof content !== 'string' || content.length === 0) throw new Error('Model returned empty content');
+    const m = content.match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    const parsed = JSON.parse(m[0]) as { checkin_days?: unknown };
+    const days = Number(parsed.checkin_days);
+    if (!Number.isFinite(days)) return null;
+    return Math.min(90, Math.max(1, Math.round(days)));
+  }
+
+  try {
+    return await attempt(AI_MODEL);
+  } catch (primaryErr) {
+    console.error(`[ai] cadence primary ${AI_MODEL} failed, falling back to ${FALLBACK_MODEL}:`, primaryErr instanceof Error ? primaryErr.message : primaryErr);
+    try {
+      return await attempt(FALLBACK_MODEL);
+    } catch {
+      return null;
+    }
   }
 }
 

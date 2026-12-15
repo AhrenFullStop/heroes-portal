@@ -43,6 +43,11 @@ export function initSchema(): Promise<void> {
       // Idempotent column additions for tables that already exist in live DBs
       // (CREATE TABLE IF NOT EXISTS does not extend them).
       await pool.query(`ALTER TABLE goals ADD COLUMN IF NOT EXISTS deadline date`);
+      // AI-decided check-in cadence (phase B): poller claims goals whose
+      // next_checkin_at is due; chat messages get a source tag.
+      await pool.query(`ALTER TABLE goals ADD COLUMN IF NOT EXISTS checkin_days integer`);
+      await pool.query(`ALTER TABLE goals ADD COLUMN IF NOT EXISTS next_checkin_at timestamptz`);
+      await pool.query(`ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'chat'`);
       // Coach tier (meeting decision): widen the users.role check to admit 'coach'.
       await pool.query(`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check`);
       await pool.query(`ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin','coach','alumnus'))`);
@@ -59,7 +64,33 @@ export function initSchema(): Promise<void> {
         closed_at timestamptz
       )`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_coach_cases_status ON coach_cases(status)`);
-      // Legacy coach_messages is retired: escalations now create coach_cases rows and
+      // Web push (VAPID): browser subscription endpoints, one per device.
+      await pool.query(`CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id serial PRIMARY KEY,
+        user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        endpoint text NOT NULL UNIQUE,
+        p256dh text NOT NULL,
+        auth text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`);
+            // Move v2 (G foundation): custom movement types + per-log strength extras
+      await pool.query(`CREATE TABLE IF NOT EXISTS move_types (
+        id serial PRIMARY KEY,
+        user_id integer REFERENCES users(id) ON DELETE CASCADE,
+        name text NOT NULL,
+        is_custom boolean NOT NULL DEFAULT false,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`);
+      await pool.query(`ALTER TABLE workout_logs ADD COLUMN IF NOT EXISTS move_type_id integer REFERENCES move_types(id) ON DELETE SET NULL`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS idx_workout_logs_move_type ON workout_logs(move_type_id)`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS move_logs_extras (
+        move_log_id integer PRIMARY KEY REFERENCES workout_logs(id) ON DELETE CASCADE,
+        weight_kg numeric,
+        reps integer,
+        notes text
+      )`);
+
+// Legacy coach_messages is retired: escalations now create coach_cases rows and
       // coach conversations happen over direct_messages. Keep the old table for one
       // release so a rollback can still read history, then drop it in a later cut.
     })();

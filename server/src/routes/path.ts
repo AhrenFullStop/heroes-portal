@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { pool, q } from '../db';
 import { requireAuth } from '../auth';
+import { applyInferredCadence } from '../scheduler';
 import type { Goal, GoalStep, Commitment, StreakInfo, Checkin } from '../../../shared/types';
 
 export const pathRouter = Router();
@@ -35,6 +36,10 @@ pathRouter.post('/goals', async (req: Request, res: Response, next: NextFunction
       'INSERT INTO goals (user_id, title) VALUES ($1, $2) RETURNING id, title, status, created_at::text, done_at::text',
       [req.user!.id, title]
     );
+    // Cadence is inferred asynchronously - never blocks the request path.
+    void applyInferredCadence(r.rows[0].id, title, [], null).catch((err) => {
+      console.error('[path] cadence inference failed:', err instanceof Error ? err.message : err);
+    });
     res.status(201).json({ goal: { ...r.rows[0], steps: [] } });
   } catch (err) { next(err); }
 });

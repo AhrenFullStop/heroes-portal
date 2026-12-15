@@ -8,6 +8,7 @@ import Admin from './pages/Admin';
 import { PANEL_REGISTRY, type PanelId } from './panels';
 import { setDmDeepLink } from './panels/CirclePanel';
 import type { User } from '../../shared/types';
+import { enablePush } from './push';
 
 type Page = 'chat' | 'circle' | 'tools' | 'admin';
 
@@ -37,12 +38,20 @@ export default function App() {
   const [booting, setBooting] = useState(true);
   const [page, setPage] = useState<Page>('chat'); // reset below for admins
   const [panel, setPanel] = useState<PanelId | null>(null);
+  const [showPushBanner, setShowPushBanner] = useState(false);
 
   useEffect(() => {
     api.get<{ user: User }>('/auth/me')
       .then((res) => {
         setUser(res.user);
         if (res.user.role === 'admin') setPage('admin');
+        // Fire-and-forget: push opt-in is never allowed to delay or break login.
+        void enablePush().then((result) => {
+          // enablePush maps 'default' to a 'denied'-like neutral; distinguish via permission.
+          if (result === 'denied' && Notification.permission === 'default') {
+            if (localStorage.getItem('push_banner_dismissed') !== '1') setShowPushBanner(true);
+          }
+        }).catch(() => {});
       })
       .catch(() => {})
       .finally(() => setBooting(false));
@@ -61,6 +70,20 @@ export default function App() {
     setUser({ ...res.user, impersonating: true });
     setPage('chat');
     setPanel(null);
+  }
+
+  async function requestPush() {
+    try {
+      await Notification.requestPermission();
+      await enablePush();
+    } catch { /* unsupported */ }
+    setShowPushBanner(false);
+    localStorage.setItem('push_banner_dismissed', '1');
+  }
+
+  function dismissPushBanner() {
+    setShowPushBanner(false);
+    localStorage.setItem('push_banner_dismissed', '1');
   }
 
   if (booting) {
@@ -177,6 +200,26 @@ export default function App() {
             <LogOut size={16} />
           </button>
         </header>
+        {showPushBanner && (
+          <div className="flex items-center gap-3 mx-4 md:mx-6 mt-3 px-4 py-3 rounded-xl bg-slate-900 border border-slate-800">
+            <span className="flex-1 text-sm text-slate-300">
+              Turn on reminders so Bra Hero can nudge you
+            </span>
+            <button
+              onClick={requestPush}
+              className="shrink-0 min-h-9 px-3 rounded-lg bg-amber-500 text-slate-950 text-xs font-black uppercase tracking-wider hover:bg-amber-400 active:scale-95 transition"
+            >
+              Turn on
+            </button>
+            <button
+              onClick={dismissPushBanner}
+              className="shrink-0 text-slate-500 hover:text-slate-300 p-1 transition-colors"
+              aria-label="Dismiss"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
 
         <main className="flex-1 min-h-0 flex flex-col">
           <motion.div

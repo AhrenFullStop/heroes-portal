@@ -7,6 +7,7 @@ import fs from 'fs';
 import { pool, initSchema, ensureAdminFromEnv } from './db';
 import { seedDemoData } from './seedBootstrap';
 import { seedAdminDemo } from './demoSeed';
+import { startCheckinScheduler } from './scheduler';
 import { authRouter } from './routes/auth';
 import { chatRouter } from './routes/chat';
 import { pathRouter } from './routes/path';
@@ -16,6 +17,7 @@ import { moveRouter } from './routes/move';
 import { workRouter } from './routes/work';
 import { coachRouter } from './routes/coach';
 import { voiceRouter } from './routes/voice';
+import { pushRouter } from './routes/push';
 
 async function main(): Promise<void> {
   await initSchema();
@@ -23,6 +25,11 @@ async function main(): Promise<void> {
   await seedDemoData();
   if (process.env.DEMO_SEED === '1') {
     await seedAdminDemo();
+  }
+
+  if (process.env.DISABLE_CHECKIN_SCHEDULER !== '1') {
+    startCheckinScheduler();
+    console.error('[boot] check-in scheduler running');
   }
 
   const app = express();
@@ -59,6 +66,7 @@ async function main(): Promise<void> {
   });
 
   app.use('/api/auth', authRouter);
+  app.use('/api/push', pushRouter);
   app.use('/api/chat', chatRouter);
   app.use('/api/path', pathRouter);
   app.use('/api/circle', circleRouter);

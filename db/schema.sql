@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS goals (
   id serial PRIMARY KEY,
   user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title text NOT NULL,
+  deadline date,
+  checkin_days integer,
+  next_checkin_at timestamptz,
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','done','archived')),
   created_at timestamptz NOT NULL DEFAULT now(),
   done_at timestamptz
@@ -186,3 +189,39 @@ ALTER TABLE circle_posts ADD COLUMN IF NOT EXISTS image_mime text;
 -- Opportunity images (admin-uploaded, bytes in DB)
 ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS image_data bytea;
 ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS image_mime text;
+
+-- Additive migrations (idempotent; safe no-ops on fresh DBs)
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS deadline date;
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS checkin_days integer;
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS next_checkin_at timestamptz;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'chat';
+
+-- Web push (VAPID): one subscription row per browser endpoint.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id serial PRIMARY KEY,
+  user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint text NOT NULL UNIQUE,
+  p256dh text NOT NULL,
+  auth text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Move v2 (G foundation): member-defined movement types + per-log extras
+CREATE TABLE IF NOT EXISTS move_types (
+  id serial PRIMARY KEY,
+  user_id integer REFERENCES users(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  is_custom boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+-- Link column so a log can carry a custom movement type (workout_id stays for seeded ones)
+ALTER TABLE workout_logs ADD COLUMN IF NOT EXISTS move_type_id integer REFERENCES move_types(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_workout_logs_move_type ON workout_logs(move_type_id);
+-- Per-log strength extras (one row per log at most)
+CREATE TABLE IF NOT EXISTS move_logs_extras (
+  move_log_id integer PRIMARY KEY REFERENCES workout_logs(id) ON DELETE CASCADE,
+  weight_kg numeric,
+  reps integer,
+  notes text
+);
+

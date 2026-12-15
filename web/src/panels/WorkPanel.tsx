@@ -98,6 +98,8 @@ export default function WorkPanel({ onDismiss }: { onDismiss?: () => void }) {
               {o.apply_url && (
                 <a
                   href={o.apply_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   onClick={() => buzz(10)}
                   className="mt-3 inline-flex items-center justify-center gap-1.5 min-h-11 px-4 rounded-xl bg-amber-500 text-slate-950 text-sm font-black hover:bg-amber-400 transition-colors"
                 >

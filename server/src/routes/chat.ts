@@ -2,6 +2,8 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { pool, q } from '../db';
 import { requireAuth } from '../auth';
 import { callMentorModel, parseMentorTurn, MentorContext } from '../ai';
+import { sendPushToUser } from '../push';
+import { applyInferredCadence } from '../scheduler';
 import type { ChatAction, Goal, Checkin, Commitment, MoneySnapshot } from '../../../shared/types';
 
 export const chatRouter = Router();
@@ -74,6 +76,11 @@ async function buildContext(userId: number, displayName: string): Promise<Mentor
     [userId]
   );
 
+  const oppRes = await pool.query<{ id: number; title: string; org: string; description: string | null }>(
+    `SELECT id, title, org, description FROM opportunities
+     WHERE active = true ORDER BY id DESC LIMIT 10`
+  );
+
   return {
     user_name: displayName,
     today,
@@ -84,6 +91,7 @@ async function buildContext(userId: number, displayName: string): Promise<Mentor
     open_commitments: commRes.rows as Commitment[],
     money_month: (moneyRes.rows[0] as MoneySnapshot) ?? null,
     workouts_this_week: wkRes.rows[0]?.n ?? 0,
+    opportunities: oppRes.rows.length > 0 ? oppRes.rows : undefined,
   };
 }
 
@@ -91,7 +99,7 @@ interface ActionOutcome {
   label: string;
 }
 
-async function applyActions(userId: number, actions: ChatAction[]): Promise<ActionOutcome[]> {
+async function applyActions(userId: number, actions: ChatAction[], userMessage: string | null): Promise<ActionOutcome[]> {
   const outcomes: ActionOutcome[] = [];
   for (const a of actions) {
     try {
@@ -118,6 +126,9 @@ async function applyActions(userId: number, actions: ChatAction[]): Promise<Acti
           for (const label of steps) {
             await pool.query('INSERT INTO goal_steps (goal_id, label, position) VALUES ($1, $2, $3)', [goalId, label.trim(), pos++]);
           }
+          void applyInferredCadence(goalId, a.title, steps, userMessage).catch((err) => {
+            console.error('[chat] cadence inference failed:', err instanceof Error ? err.message : err);
+          });
           outcomes.push({ label: `New goal: ${a.title}${steps.length ? ` (${steps.length} steps)` : ''}` });
           break;
         }
@@ -207,6 +218,21 @@ async function applyActions(userId: number, actions: ChatAction[]): Promise<Acti
             [userId, `Escalated from chat: ${a.reason ?? 'requested a coach'}`]
           );
           outcomes.push({ label: 'Coach notified - open the Coach tab' });
+          // Fire-and-forget push to admins + coaches; the chat response must not wait on delivery.
+          void (async () => {
+            const memberRes = await pool.query('SELECT display_name FROM users WHERE id = $1', [userId]);
+            const displayName = typeof memberRes.rows[0]?.display_name === 'string' ? memberRes.rows[0].display_name : 'A member';
+            const staff = await pool.query(`SELECT id FROM users WHERE role IN ('admin','coach')`);
+            await Promise.all(
+              staff.rows.map((row) =>
+                sendPushToUser(row.id, {
+                  title: 'New coach escalation',
+                  body: `${displayName} needs a coach.`,
+                  url: '/',
+                }).catch(() => {})
+              )
+            );
+          })().catch(() => {});
           break;
         }
         case 'celebrate_streak': {
@@ -289,7 +315,7 @@ chatRouter.post('/', requireAuth, async (req: Request, res: Response, next: Next
       return;
     }
 
-    const outcomes = await applyActions(userId, turn.actions);
+    const outcomes = await applyActions(userId, turn.actions, message);
 
     const savedAssistant = await pool.query(
       `INSERT INTO chat_messages (user_id, role, content) VALUES ($1, 'assistant', $2) RETURNING id`,
