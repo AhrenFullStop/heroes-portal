@@ -253,7 +253,7 @@ function StatusPanel() {
   );
 }
 
-function AccountsPanel({ onOpenDm }: { onOpenDm?: (userId: number) => void }) {
+function AccountsPanel({ onOpenDm, canManage = true }: { onOpenDm?: (userId: number) => void; canManage?: boolean }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -317,6 +317,7 @@ function AccountsPanel({ onOpenDm }: { onOpenDm?: (userId: number) => void }) {
         </div>
       )}
 
+      {canManage && (
       <section>
         <h2 className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400 mb-2">
           <UserPlus size={13} /> Create alumni account
@@ -354,6 +355,7 @@ function AccountsPanel({ onOpenDm }: { onOpenDm?: (userId: number) => void }) {
           </button>
         </form>
       </section>
+      )}
 
       <section>
         <h2 className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400 mb-2">
@@ -376,7 +378,7 @@ function AccountsPanel({ onOpenDm }: { onOpenDm?: (userId: number) => void }) {
                 </div>
                 <div className="text-xs text-slate-500">@{u.username}</div>
               </div>
-              {u.role !== 'admin' && (
+              {canManage && u.role !== 'admin' && (
                 <button
                   onClick={() => {
                     setResetFor(resetFor === u.id ? null : u.id);
@@ -977,8 +979,10 @@ const TABS: { id: AdminTab; label: string }[] = [
   { id: 'opportunities', label: 'Opportunities' },
 ];
 
-export default function Admin({ onExperienceMember, onOpenDm }: { onExperienceMember: () => void; onOpenDm?: (userId: number) => void }) {
-  const [tab, setTab] = useState<AdminTab>('status');
+export default function Admin({ role, onExperienceMember, onOpenDm }: { role?: string; onExperienceMember: () => void; onOpenDm?: (userId: number) => void }) {
+  const isCoachOnly = role === 'coach';
+  const visibleTabs = TABS.filter((t) => !isCoachOnly || t.id === 'accounts');
+  const [tab, setTab] = useState<AdminTab>(isCoachOnly ? 'accounts' : 'status');
 
   return (
     <div className="h-full overflow-y-auto px-4 pt-4 pb-8 space-y-5">
@@ -987,18 +991,20 @@ export default function Admin({ onExperienceMember, onOpenDm }: { onExperienceMe
           <h1 className="font-black text-xl">Eed</h1>
           <p className="text-slate-400 text-sm mt-0.5">Keep an eye on every member and manage the community.</p>
         </div>
-        <button
-          type="button"
-          onClick={onExperienceMember}
-          className="shrink-0 flex items-center gap-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl px-4 min-h-[44px] text-xs uppercase tracking-wider active:scale-95 transition"
-        >
-          <Eye size={14} />
-          Experience as member
-        </button>
+        {!isCoachOnly && (
+          <button
+            type="button"
+            onClick={onExperienceMember}
+            className="shrink-0 flex items-center gap-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl px-4 min-h-[44px] text-xs uppercase tracking-wider active:scale-95 transition"
+          >
+            <Eye size={14} />
+            Experience as member
+          </button>
+        )}
       </div>
 
       <div className="flex bg-slate-900 border border-slate-800 rounded-2xl p-1">
-        {TABS.map((t) => (
+        {visibleTabs.map((t) => (
           <button
             key={t.id}
             type="button"

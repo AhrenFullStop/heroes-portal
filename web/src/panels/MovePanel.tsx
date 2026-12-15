@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { CheckCircle2, Clock, Dumbbell, Flame, Plus, Share2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock, Dumbbell, Flame, Plus, Share2, Trash2 } from 'lucide-react';
 import { api } from '../api';
-import type { MoveType, Workout, WorkoutLog } from '../../../shared/types';
+import type { MoveType, ProgramItem, Workout, WorkoutLog, WorkoutProgram, WorkoutProgramDetail } from '../../../shared/types';
 import { buzz, MicroLabel, PanelHeader, PanelMount, PanelState } from './shared';
 
 const inputCls =
@@ -33,6 +33,57 @@ function logLabel(l: WorkoutLog, workouts: Workout[], types: MoveType[]): string
     if (w) return w.title;
   }
   return l.note || 'Session';
+}
+
+/** Explainer emoji per move, matched by keyword (works for seeded titles + custom names). */
+const EMOJI_KEYWORDS: Record<string, string> = {
+  push: '🙆',
+  squat: '🦵',
+  plank: '🧘',
+  core: '🧘',
+  run: '🏃',
+  sprint: '🏃',
+  stretch: '🤸',
+  mobility: '🤸',
+};
+const DEFAULT_MOVE_EMOJI = '💪';
+
+function moveEmoji(name: string): string {
+  const lower = name.trim().toLowerCase();
+  for (const [keyword, emoji] of Object.entries(EMOJI_KEYWORDS)) {
+    if (lower.includes(keyword)) return emoji;
+  }
+  return DEFAULT_MOVE_EMOJI;
+}
+
+function moveDescription(name: string, workouts: Workout[]): string {
+  const w = workouts.find((x) => x.title.trim().toLowerCase() === name.trim().toLowerCase());
+  return w?.description || '';
+}
+
+interface BuilderRow {
+  key: number;
+  move: string; // types list id as string, '' = none
+  sets: string;
+  reps: string;
+  day: string;
+}
+let builderKeySeq = 1;
+
+function parseNumStatic(s: string): number | null {
+  if (s.trim() === '') return null;
+  const n = Number(s);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
+}
+
+function groupByDay(items: ProgramItem[]): Map<number, ProgramItem[]> {
+  const byDay = new Map<number, ProgramItem[]>();
+  for (const it of items) {
+    const list = byDay.get(it.day_index);
+    if (list) list.push(it);
+    else byDay.set(it.day_index, [it]);
+  }
+  return byDay;
 }
 
 /** Sessions logged per day over the last 30 days, oldest first. */
@@ -77,6 +128,18 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
   const [sharePrompt, setSharePrompt] = useState<{ message: string } | null>(null);
   const [sharing, setSharing] = useState(false);
 
+  // ---- Programs (G2) ----
+  const [programs, setPrograms] = useState<WorkoutProgram[]>([]);
+  const [programsLoaded, setProgramsLoaded] = useState(false);
+  const [openProgram, setOpenProgram] = useState<WorkoutProgramDetail | null>(null);
+  const [programBusy, setProgramBusy] = useState(false);
+  const [showBuilder, setShowBuilder] = useState(false);
+  const [progName, setProgName] = useState('');
+  const [progDesc, setProgDesc] = useState('');
+  const [progLevel, setProgLevel] = useState<'home' | 'gym'>('home');
+  const [builderRows, setBuilderRows] = useState<BuilderRow[]>([]);
+  const [suggestionFilter, setSuggestionFilter] = useState<'home' | 'gym'>('home');
+
   useEffect(() => {
     let alive = true;
     Promise.all([
@@ -101,6 +164,139 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
       alive = false;
     };
   }, []);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .get<{ programs: WorkoutProgram[] }>('/move/programs')
+      .then((r) => {
+        if (alive) {
+          setPrograms(r.programs);
+          setProgramsLoaded(true);
+        }
+      })
+      .catch(() => {
+        if (alive) setProgramsLoaded(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Equipment-aware suggestions: seeded workouts filtered by level, shown as chips.
+  const suggestions = useMemo(
+    () => workouts.filter((w) => w.level === suggestionFilter).slice(0, 4),
+    [workouts, suggestionFilter]
+  );
+
+  function refreshPrograms(): void {
+    api
+      .get<{ programs: WorkoutProgram[] }>('/move/programs')
+      .then((r) => setPrograms(r.programs))
+      .catch(() => undefined);
+  }
+
+  async function openProgramDetail(id: number): Promise<void> {
+    if (programBusy) return;
+    buzz();
+    setProgramBusy(true);
+    try {
+      const r = await api.get<{ program: WorkoutProgramDetail }>(`/move/programs/${id}`);
+      setOpenProgram(r.program);
+      setShowBuilder(false);
+    } catch {
+      // Keep the list view; the tap just does nothing on failure.
+    } finally {
+      setProgramBusy(false);
+    }
+  }
+
+  function startBuilder(): void {
+    buzz();
+    setOpenProgram(null);
+    setShowBuilder(true);
+    setBuilderRows([{ key: builderKeySeq++, move: '', sets: '', reps: '', day: '1' }]);
+    setProgName('');
+    setProgDesc('');
+    setProgLevel('home');
+  }
+
+  function updateRow(key: number, patch: Partial<BuilderRow>): void {
+    setBuilderRows((rows) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  }
+
+  function addRow(): void {
+    buzz();
+    setBuilderRows((rows) => [
+      ...rows,
+      { key: builderKeySeq++, move: '', sets: '', reps: '', day: String(rows.length ? Number(rows[rows.length - 1].day) || 1 : 1) },
+    ]);
+  }
+
+  function removeRow(key: number): void {
+    setBuilderRows((rows) => (rows.length <= 1 ? rows : rows.filter((r) => r.key !== key)));
+  }
+
+  async function saveProgram(): Promise<void> {
+    if (programBusy) return;
+    const name = progName.trim();
+    const items = builderRows
+      .map((r) => {
+        const id = Number(r.move);
+        if (!Number.isFinite(id) || id <= 0) return null;
+        const t = types.find((x) => x.id === id);
+        return {
+          move_type_id: t?.is_custom ? id : null,
+          workout_id: t && !t.is_custom ? id : null,
+          day_index: Math.max(0, (Number(r.day) || 1) - 1),
+          sets: parseNumStatic(r.sets),
+          reps: parseNumStatic(r.reps),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+    if (!name || items.length === 0) return;
+    buzz();
+    setProgramBusy(true);
+    try {
+      await api.post<{ program: unknown }>('/move/programs', {
+        name,
+        description: progDesc.trim(),
+        level: progLevel,
+        items,
+      });
+      setShowBuilder(false);
+      setBuilderRows([]);
+      setProgName('');
+      setProgDesc('');
+      refreshPrograms();
+    } catch {
+      // Keep the builder open so the member can retry.
+    } finally {
+      setProgramBusy(false);
+    }
+  }
+
+  async function deleteProgram(id: number): Promise<void> {
+    if (programBusy) return;
+    buzz();
+    setProgramBusy(true);
+    try {
+      await api.del(`/move/programs/${id}`);
+      setOpenProgram(null);
+      refreshPrograms();
+    } catch {
+      // List stays as-is on failure.
+    } finally {
+      setProgramBusy(false);
+    }
+  }
+
+  function shareProgramToCircle(p: WorkoutProgramDetail): void {
+    buzz();
+    setSharePrompt({
+      message: `Check out my program: ${p.name} — ${p.item_count} moves over ${p.day_count} day${p.day_count === 1 ? '' : 's'}`,
+    });
+  }
 
   // Weekly count, computed client-side from the last 7 days of logs.
   const weekCount = logs.filter((l) => inLast7d(l.done_on)).length;
@@ -261,6 +457,51 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
       {loaded && types.length > 0 && (
         <div className="bg-white rounded-2xl p-4 text-slate-950 shadow-lg shadow-black/20 space-y-2">
           <MicroLabel>Log a movement</MicroLabel>
+
+          {/* Suggestions: equipment-aware chips above the type picker */}
+          {suggestions.length > 0 && (
+            <div className="flex items-center gap-2">
+              <div className="flex gap-1.5 shrink-0">
+                {(['home', 'gym'] as const).map((lv) => (
+                  <button
+                    key={lv}
+                    type="button"
+                    onClick={() => {
+                      buzz();
+                      setSuggestionFilter(lv);
+                    }}
+                    aria-pressed={suggestionFilter === lv}
+                    className={`min-h-8 px-2.5 rounded-full text-[11px] font-bold transition-colors ${
+                      suggestionFilter === lv
+                        ? 'bg-slate-950 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {lv === 'home' ? 'At home' : 'Gym'}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-1.5 overflow-x-auto min-w-0">
+                {suggestions.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      buzz();
+                      setSelectedTypeId(s.id);
+                    }}
+                    className={`min-h-8 px-2.5 rounded-full text-[11px] font-bold whitespace-nowrap transition-colors shrink-0 ${
+                      selectedTypeId === s.id
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-amber-500/10 text-amber-700 hover:bg-amber-500/20'
+                    }`}
+                  >
+                    {moveEmoji(s.title)} {s.title}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="flex gap-2">
             <select
               value={selectedTypeId ?? ''}
@@ -309,6 +550,25 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
               </button>
             </form>
           )}
+
+          {/* Explainer: large emoji + description for the selected move */}
+          {selectedTypeId != null &&
+            (() => {
+              const t = types.find((x) => x.id === selectedTypeId);
+              if (!t) return null;
+              const desc = moveDescription(t.name, workouts);
+              return (
+                <div className="flex items-center gap-3 bg-slate-50 rounded-xl px-3 py-2.5">
+                  <span className="text-3xl leading-none shrink-0" role="img" aria-label={t.name}>
+                    {moveEmoji(t.name)}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold truncate">{t.name}</p>
+                    {desc && <p className="text-[11px] text-slate-500 leading-snug">{desc}</p>}
+                  </div>
+                </div>
+              );
+            })()}
 
           <div className="grid grid-cols-2 gap-2">
             <input
@@ -402,6 +662,247 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
               </motion.div>
             );
           })}
+        </div>
+      )}
+
+      {/* Programs (G2): community list, detail view, builder */}
+      {programsLoaded && (
+        <div className="bg-white rounded-2xl p-4 text-slate-950 shadow-lg shadow-black/20 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <MicroLabel>Programs</MicroLabel>
+            {showBuilder || openProgram ? (
+              <button
+                type="button"
+                onClick={() => {
+                  buzz();
+                  setShowBuilder(false);
+                  setOpenProgram(null);
+                }}
+                className="min-h-8 px-2.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold hover:bg-slate-200 transition-colors flex items-center gap-1"
+              >
+                <ArrowLeft size={12} />
+                All programs
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={startBuilder}
+                className="min-h-8 px-2.5 rounded-full bg-amber-500 text-slate-950 text-[11px] font-black hover:bg-amber-400 transition-colors flex items-center gap-1"
+              >
+                <Plus size={12} />
+                Build a program
+              </button>
+            )}
+          </div>
+
+          {showBuilder ? (
+            /* ---- Builder ---- */
+            <div className="space-y-2">
+              <input
+                value={progName}
+                onChange={(e) => setProgName(e.target.value)}
+                placeholder="Program name (e.g. My 4-week base)"
+                maxLength={80}
+                aria-label="Program name"
+                className={inputCls}
+              />
+              <input
+                value={progDesc}
+                onChange={(e) => setProgDesc(e.target.value)}
+                placeholder="Description (optional)"
+                maxLength={200}
+                aria-label="Program description"
+                className={inputCls}
+              />
+              <div className="flex gap-1.5">
+                {(['home', 'gym'] as const).map((lv) => (
+                  <button
+                    key={lv}
+                    type="button"
+                    onClick={() => {
+                      buzz();
+                      setProgLevel(lv);
+                    }}
+                    aria-pressed={progLevel === lv}
+                    className={`min-h-9 px-3 rounded-xl text-xs font-bold transition-colors ${
+                      progLevel === lv ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {lv === 'home' ? 'At home' : 'Gym'}
+                  </button>
+                ))}
+              </div>
+
+              {builderRows.map((r) => (
+                <div key={r.key} className="flex gap-1.5 items-center">
+                  <select
+                    value={r.move}
+                    onChange={(e) => updateRow(r.key, { move: e.target.value })}
+                    aria-label="Movement"
+                    className={`${inputCls} min-h-9 flex-1 min-w-0 py-1`}
+                  >
+                    <option value="">Choose a move…</option>
+                    {types.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                        {t.is_custom ? ' (custom)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    inputMode="numeric"
+                    value={r.sets}
+                    onChange={(e) => updateRow(r.key, { sets: e.target.value.replace(/[^0-9]/g, '') })}
+                    placeholder="sets"
+                    aria-label="Sets"
+                    className={`${inputCls} min-h-9 w-14 px-2 py-1`}
+                  />
+                  <input
+                    inputMode="numeric"
+                    value={r.reps}
+                    onChange={(e) => updateRow(r.key, { reps: e.target.value.replace(/[^0-9]/g, '') })}
+                    placeholder="reps"
+                    aria-label="Reps"
+                    className={`${inputCls} min-h-9 w-14 px-2 py-1`}
+                  />
+                  <input
+                    inputMode="numeric"
+                    value={r.day}
+                    onChange={(e) => updateRow(r.key, { day: e.target.value.replace(/[^0-9]/g, '') })}
+                    placeholder="day"
+                    aria-label="Day"
+                    className={`${inputCls} min-h-9 w-12 px-2 py-1`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeRow(r.key)}
+                    disabled={builderRows.length <= 1}
+                    aria-label="Remove move"
+                    className="min-h-9 min-w-9 rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200 transition-colors flex items-center justify-center disabled:opacity-30 shrink-0"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={addRow}
+                  disabled={builderRows.length >= 30}
+                  className="min-h-11 px-4 rounded-xl bg-slate-100 text-slate-600 text-sm font-bold hover:bg-slate-200 transition-colors disabled:opacity-40"
+                >
+                  + Add move
+                </button>
+                <button
+                  type="button"
+                  onClick={saveProgram}
+                  disabled={programBusy || !progName.trim() || builderRows.every((r) => r.move === '')}
+                  className="flex-1 min-h-11 rounded-xl bg-amber-500 text-slate-950 text-sm font-black hover:bg-amber-400 transition-colors disabled:opacity-40"
+                >
+                  {programBusy ? 'Saving…' : 'Save program'}
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Day numbers group the moves into training days. Up to 30 moves.
+              </p>
+            </div>
+          ) : openProgram ? (
+            /* ---- Detail view ---- */
+            <div className="space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-black">{openProgram.name}</p>
+                  <p className="text-[11px] text-slate-500">
+                    by {openProgram.owner_name} · {openProgram.item_count} moves over {openProgram.day_count} day
+                    {openProgram.day_count === 1 ? '' : 's'}
+                    {openProgram.level === 'gym' ? ' · gym' : ' · at home'}
+                  </p>
+                </div>
+                {openProgram.is_owner && (
+                  <button
+                    type="button"
+                    onClick={() => deleteProgram(openProgram.id)}
+                    aria-label="Delete program"
+                    className="min-h-9 min-w-9 rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200 transition-colors flex items-center justify-center shrink-0"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </div>
+              {openProgram.description && (
+                <p className="text-xs text-slate-600 leading-relaxed">{openProgram.description}</p>
+              )}
+
+              {[...groupByDay(openProgram.items).entries()].map(([day, items]) => (
+                <div key={day} className="bg-slate-50 rounded-xl p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                    Day {day + 1}
+                  </p>
+                  <ul className="mt-1.5 space-y-1">
+                    {items.map((it) => (
+                      <li key={it.id} className="flex items-center gap-2 text-sm">
+                        <span className="text-lg leading-none shrink-0" role="img" aria-label={it.move_name ?? 'move'}>
+                          {it.move_emoji ?? '💪'}
+                        </span>
+                        <span className="font-bold truncate min-w-0">
+                          {it.move_name ?? 'Move removed'}
+                          {(it.sets != null || it.reps != null) && (
+                            <span className="text-slate-500 font-normal">
+                              {' '}
+                              — {it.sets != null ? `${it.sets} sets` : ''}
+                              {it.sets != null && it.reps != null ? ' × ' : ''}
+                              {it.reps != null ? `${it.reps} reps` : ''}
+                            </span>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+
+              {openProgram.is_owner && (
+                <button
+                  type="button"
+                  onClick={() => shareProgramToCircle(openProgram)}
+                  className="w-full min-h-11 rounded-xl bg-amber-500 text-slate-950 text-sm font-black hover:bg-amber-400 transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <Share2 size={15} />
+                  Share to Circle
+                </button>
+              )}
+            </div>
+          ) : programs.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              No programs yet. Build one from your favourite moves and share it with the Circle.
+            </p>
+          ) : (
+            /* ---- List ---- */
+            <ul className="space-y-1.5">
+              {programs.map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    onClick={() => openProgramDetail(p.id)}
+                    className="w-full text-left bg-slate-50 hover:bg-slate-100 rounded-xl px-3 py-2.5 transition-colors flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold truncate">
+                        {p.name}
+                        {p.is_owner && <span className="text-[10px] text-amber-600 font-black ml-1.5">yours</span>}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {p.owner_name} · {p.item_count} moves over {p.day_count} day{p.day_count === 1 ? '' : 's'}
+                        {p.level === 'gym' ? ' · gym' : ''}
+                      </p>
+                    </div>
+                    <span className="text-slate-400 text-sm shrink-0">›</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 

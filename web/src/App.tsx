@@ -44,7 +44,7 @@ export default function App() {
     api.get<{ user: User }>('/auth/me')
       .then((res) => {
         setUser(res.user);
-        if (res.user.role === 'admin') setPage('admin');
+        if (res.user.role === 'admin' || res.user.role === 'coach') setPage('admin');
         // Fire-and-forget: push opt-in is never allowed to delay or break login.
         void enablePush().then((result) => {
           // enablePush maps 'default' to a 'denied'-like neutral; distinguish via permission.
@@ -99,8 +99,10 @@ export default function App() {
   }
 
   const isAdmin = user.role === 'admin';
+  // Coaches are staff too: they get the Eed surface (Coach Desk) but not admin powers.
+  const isStaff = isAdmin || user.role === 'coach';
   // Admins manage the community: Dashboard + Circle. Full member nav only in experience mode.
-  const navItems: { id: Page; label: string; icon: typeof MessageSquare }[] = isAdmin
+  const navItems: { id: Page; label: string; icon: typeof MessageSquare }[] = isStaff
     ? user.impersonating
       ? NAV // pure member experience: Chat/Circle/Tools - no admin surface
       : [{ id: 'admin' as Page, label: 'Eed', icon: Settings }, { id: 'circle', label: 'Circle', icon: Users }]
@@ -121,6 +123,7 @@ export default function App() {
       }
       case 'admin':
         return <Admin
+          role={user!.role}
           onExperienceMember={enterMemberExperience}
           onOpenDm={(userId) => { setDmDeepLink(userId); setPage('circle'); }}
         />;
@@ -297,7 +300,7 @@ export default function App() {
                       </button>
                     );
                   })}
-                {isAdmin && (
+                {isStaff && (
                   <button
                     onClick={() => setPage('admin')}
                     className="min-h-28 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col items-center justify-center gap-2.5 text-slate-200 hover:border-amber-500/50 active:scale-95 transition"

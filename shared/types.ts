@@ -1,6 +1,6 @@
 // Shared types between server and web
 
-export type Role = 'admin' | 'alumnus';
+export type Role = 'admin' | 'coach' | 'alumnus';
 
 export interface User {
   id: number;
@@ -190,6 +190,37 @@ export interface MoveType {
   id: number;
   name: string;
   is_custom: boolean;
+}
+
+export interface ProgramItem {
+  id: number;
+  move_type_id: number | null;
+  workout_id: number | null;
+  day_index: number;
+  sets: number | null;
+  reps: number | null;
+  position: number;
+  /** Resolved display name (seeded workout title or custom type name); null when deleted. */
+  move_name: string | null;
+  /** Explainer emoji for the resolved move. */
+  move_emoji: string | null;
+}
+
+export interface WorkoutProgram {
+  id: number;
+  owner_id: number;
+  name: string;
+  description: string;
+  level: 'home' | 'gym';
+  created_at: string;
+  owner_name: string;
+  item_count: number;
+  day_count: number;
+  is_owner: boolean;
+}
+
+export interface WorkoutProgramDetail extends WorkoutProgram {
+  items: ProgramItem[];
 }
 
 export interface Opportunity {

@@ -93,6 +93,19 @@ export function initSchema(): Promise<void> {
       // Opportunities review workflow (E): coaches submit, admins approve.
       await pool.query(`ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS review_status text NOT NULL DEFAULT 'approved' CHECK (review_status IN ('draft','pending','approved','rejected'))`);
       await pool.query(`ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS review_note text`);
+      // Move G2: workout programs
+      await pool.query(`CREATE INDEX IF NOT EXISTS idx_workout_programs_owner ON workout_programs(owner_id)`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS workout_program_items (
+  id serial PRIMARY KEY,
+  program_id integer NOT NULL REFERENCES workout_programs(id) ON DELETE CASCADE,
+  move_type_id integer REFERENCES move_types(id) ON DELETE SET NULL,
+  workout_id integer REFERENCES workouts(id) ON DELETE SET NULL,
+  day_index integer NOT NULL DEFAULT 0,
+  sets integer,
+  reps integer,
+  position integer NOT NULL DEFAULT 0
+)`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS idx_workout_program_items_program ON workout_program_items(program_id)`);
 // Legacy coach_messages is retired: escalations now create coach_cases rows and
       // coach conversations happen over direct_messages. Keep the old table for one
       // release so a rollback can still read history, then drop it in a later cut.

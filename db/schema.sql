@@ -229,3 +229,27 @@ CREATE TABLE IF NOT EXISTS move_logs_extras (
 -- Opportunities review workflow (E): coaches submit for review; admins approve.
 ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS review_status text NOT NULL DEFAULT 'approved' CHECK (review_status IN ('draft','pending','approved','rejected'));
 ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS review_note text;
+
+-- Move G2: member-built workout programs (community-visible in V1)
+CREATE TABLE IF NOT EXISTS workout_programs (
+  id serial PRIMARY KEY,
+  owner_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  level text NOT NULL DEFAULT 'home' CHECK (level IN ('home','gym')),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_workout_programs_owner ON workout_programs(owner_id);
+
+CREATE TABLE IF NOT EXISTS workout_program_items (
+  id serial PRIMARY KEY,
+  program_id integer NOT NULL REFERENCES workout_programs(id) ON DELETE CASCADE,
+  move_type_id integer REFERENCES move_types(id) ON DELETE SET NULL,
+  workout_id integer REFERENCES workouts(id) ON DELETE SET NULL,
+  day_index integer NOT NULL DEFAULT 0,
+  sets integer,
+  reps integer,
+  position integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_workout_program_items_program ON workout_program_items(program_id);
+
