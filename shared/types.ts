@@ -71,6 +71,7 @@ export interface ChatMessage {
   id: number;
   role: 'user' | 'assistant';
   content: string;
+  source?: 'chat' | 'checkin';
   created_at: string;
   action_labels?: string[];
 }

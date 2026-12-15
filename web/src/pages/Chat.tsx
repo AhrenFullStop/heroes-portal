@@ -314,7 +314,18 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
                   : 'bg-slate-800 text-slate-100 rounded-bl-md'
               }`}
             >
-              {(m as Turn).failed ? 'Not delivered - tap to retry' : m.content}
+              {(m as Turn).failed ? (
+                'Not delivered - tap to retry'
+              ) : (
+                <>
+                  {m.source === 'checkin' && (
+                    <span className="block text-[9px] font-black uppercase tracking-wider text-amber-400 mb-1">
+                      check-in
+                    </span>
+                  )}
+                  {m.content}
+                </>
+              )}
             </div>
           </motion.div>
         ))}

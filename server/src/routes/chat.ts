@@ -266,7 +266,7 @@ chatRouter.post('/', requireAuth, async (req: Request, res: Response, next: Next
 
     // History FIRST, before any insert, so the new message is never in its own context.
     const priorRows = await q<{ id: number; role: string; content: string; created_at: string }>(
-      `SELECT id, role, content, created_at::text FROM chat_messages
+      `SELECT id, role, content, source, created_at::text FROM chat_messages
        WHERE user_id = $1 AND archived = false ORDER BY created_at DESC, id DESC LIMIT 20`,
       [userId]
     );
@@ -335,7 +335,7 @@ chatRouter.post('/', requireAuth, async (req: Request, res: Response, next: Next
 chatRouter.get('/', requireAuth, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const rows = await q(
-      `SELECT id, role, content, created_at::text FROM chat_messages
+      `SELECT id, role, content, source, created_at::text FROM chat_messages
        WHERE user_id = $1 AND archived = false ORDER BY created_at ASC, id ASC LIMIT 100`,
       [req.user!.id]
     );
