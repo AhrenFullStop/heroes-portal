@@ -17,7 +17,7 @@ const NAV: { id: Page; label: string; icon: typeof MessageSquare }[] = [
 ];
 
 
-export default function MobileTabbarMeasure() {
+function MobileTabbarMeasure() {
   // Publish the mobile tab bar height so panel sheets can stop short of it.
   useEffect(() => {
     const el = document.getElementById('mobile-tabbar');
@@ -31,7 +31,7 @@ export default function MobileTabbarMeasure() {
   return null;
 }
 
-function App() {
+export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [booting, setBooting] = useState(true);
   const [page, setPage] = useState<Page>('chat'); // reset below for admins
