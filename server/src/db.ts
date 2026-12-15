@@ -117,6 +117,11 @@ export function initSchema(): Promise<void> {
         )
         WHERE ai_summary LIKE '%Even a small slice of that saved beats nothing.%'
       `);
+      // Move G3: exercise catalogue
+      await pool.query(`CREATE INDEX IF NOT EXISTS idx_exercises_equipment ON exercises(equipment)`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS idx_exercise_logs_user ON exercise_logs(user_id, logged_on)`);
+      await pool.query(`move_type_id/workout_id stay for legacy items)
+ALTER TABLE workout_program_items ADD COLUMN IF NOT EXISTS exercise_id integer REFERENCES exercises(id) ON DELETE SET NULL`);
 // Legacy coach_messages is retired: escalations now create coach_cases rows and
       // coach conversations happen over direct_messages. Keep the old table for one
       // release so a rollback can still read history, then drop it in a later cut.

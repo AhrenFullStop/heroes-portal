@@ -13,6 +13,7 @@ import {
   RefreshCw,
   UserPlus,
   Users,
+  UserX,
 } from 'lucide-react';
 import { api } from '../api';
 import { buzz } from '../panels/shared';
@@ -407,6 +408,19 @@ function AccountsPanel({ onOpenDm, canManage = true }: { onOpenDm?: (userId: num
                     aria-label={u.role === 'coach' ? 'Revoke coach role' : 'Grant coach role'}
                   >
                     {u.role === 'coach' ? 'Revoke coach' : 'Make coach'}
+                  </button>
+                  <button
+                    onClick={async () => {
+                      if (!window.confirm(`Remove ${u.display_name} (@${u.username}) from the platform? Their goals, logs and messages will be deleted.`)) return;
+                      try {
+                        await api.del(`/auth/admin/users/${u.id}`);
+                        await load();
+                      } catch { /* next poll reflects */ }
+                    }}
+                    className="text-slate-500 hover:text-red-400 p-2"
+                    aria-label={`Remove ${u.display_name} from the platform`}
+                  >
+                    <UserX size={15} />
                   </button>
                   <button
                     onClick={() => {

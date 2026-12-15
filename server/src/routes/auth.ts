@@ -110,6 +110,23 @@ authRouter.post('/admin/users', requireAuth, requireAdmin, async (req: Request, 
 
 // Grant or revoke the coach role on an account (admin). Admins themselves are
 // untouchable here: demoting the last admin would lock the org out.
+// Remove a member from the platform (admin). Cascades wipe their data. The admin's
+// own account and other admins are protected.
+authRouter.delete('/admin/users/:id', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    if (id === req.user!.id) { res.status(400).json({ error: 'You cannot remove your own account' }); return; }
+    const target = await pool.query('SELECT id, role, username FROM users WHERE id = $1', [id]);
+    if (target.rows.length === 0) { res.status(404).json({ error: 'User not found' }); return; }
+    if (target.rows[0].role === 'admin') { res.status(400).json({ error: 'Admin accounts cannot be removed here' }); return; }
+    await pool.query('DELETE FROM users WHERE id = $1', [id]);
+    res.json({ ok: true, removed: target.rows[0].username });
+  } catch (err) {
+    console.error('[admin/users/delete]', err);
+    res.status(500).json({ error: 'Remove failed' });
+  }
+});
+
 authRouter.post('/admin/users/:id/role', requireAuth, requireAdmin, async (req: Request, res: Response) => {
   try {
     const role = (req.body?.role ?? '').toString();

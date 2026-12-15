@@ -253,3 +253,33 @@ CREATE TABLE IF NOT EXISTS workout_program_items (
 );
 CREATE INDEX IF NOT EXISTS idx_workout_program_items_program ON workout_program_items(program_id);
 
+
+-- Move G3: a catalogue of individual EXERCISES (distinct from seeded workout sessions)
+CREATE TABLE IF NOT EXISTS exercises (
+  id serial PRIMARY KEY,
+  name text NOT NULL,
+  emoji text NOT NULL DEFAULT '💪',
+  how_to text NOT NULL DEFAULT '',
+  equipment text NOT NULL DEFAULT 'none' CHECK (equipment IN ('none','basic','gym')),
+  target text,
+  created_by integer REFERENCES users(id) ON DELETE SET NULL,
+  is_custom boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS idx_exercises_equipment ON exercises(equipment);
+
+-- Per-exercise log line: a logged session/movement can carry exercise detail rows
+CREATE TABLE IF NOT EXISTS exercise_logs (
+  id serial PRIMARY KEY,
+  user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  exercise_id integer REFERENCES exercises(id) ON DELETE SET NULL,
+  workout_log_id integer REFERENCES workout_logs(id) ON DELETE CASCADE,
+  sets integer,
+  reps integer,
+  weight_kg numeric,
+  logged_on date NOT NULL DEFAULT CURRENT_DATE
+);
+CREATE INDEX IF NOT EXISTS idx_exercise_logs_user ON exercise_logs(user_id, logged_on);
+
+-- Programs reference exercises (additive link; move_type_id/workout_id stay for legacy items)
+ALTER TABLE workout_program_items ADD COLUMN IF NOT EXISTS exercise_id integer REFERENCES exercises(id) ON DELETE SET NULL;
+

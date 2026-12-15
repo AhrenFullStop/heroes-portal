@@ -5,7 +5,7 @@ import connectPgSimple from 'connect-pg-simple';
 import path from 'path';
 import fs from 'fs';
 import { pool, initSchema, ensureAdminFromEnv } from './db';
-import { seedDemoData } from './seedBootstrap';
+import { seedDemoData, seedExercises } from './seedBootstrap';
 import { seedAdminDemo } from './demoSeed';
 import { startCheckinScheduler } from './scheduler';
 import { authRouter } from './routes/auth';
@@ -23,6 +23,7 @@ async function main(): Promise<void> {
   await initSchema();
   await ensureAdminFromEnv();
   await seedDemoData();
+  await seedExercises();
   if (process.env.DEMO_SEED === '1') {
     await seedAdminDemo();
   }

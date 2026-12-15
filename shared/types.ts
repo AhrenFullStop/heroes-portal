@@ -196,6 +196,8 @@ export interface ProgramItem {
   id: number;
   move_type_id: number | null;
   workout_id: number | null;
+  exercise_id?: number | null;
+  move_emoji_db?: string | null;
   day_index: number;
   sets: number | null;
   reps: number | null;
@@ -297,4 +299,14 @@ export interface CoachCase {
 export interface CoachCaseReport {
   member_name?: string;
   coach_name?: string | null;
+}
+
+export interface Exercise {
+  id: number;
+  name: string;
+  emoji: string;
+  how_to: string;
+  equipment: 'none' | 'basic' | 'gym';
+  target: string | null;
+  is_custom: boolean;
 }
