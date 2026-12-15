@@ -203,6 +203,9 @@ export interface Opportunity {
   closes_on: string | null;
   active: boolean;
   image_url: string | null;
+  review_status?: 'draft' | 'pending' | 'approved' | 'rejected';
+  review_note?: string | null;
+  submitted_by?: string | null;
 }
 
 export interface AdminUser {

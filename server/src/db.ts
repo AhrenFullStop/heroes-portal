@@ -90,6 +90,9 @@ export function initSchema(): Promise<void> {
         notes text
       )`);
 
+      // Opportunities review workflow (E): coaches submit, admins approve.
+      await pool.query(`ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS review_status text NOT NULL DEFAULT 'approved' CHECK (review_status IN ('draft','pending','approved','rejected'))`);
+      await pool.query(`ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS review_note text`);
 // Legacy coach_messages is retired: escalations now create coach_cases rows and
       // coach conversations happen over direct_messages. Keep the old table for one
       // release so a rollback can still read history, then drop it in a later cut.

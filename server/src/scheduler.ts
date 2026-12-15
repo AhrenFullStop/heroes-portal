@@ -1,5 +1,6 @@
 import { pool } from './db';
 import { inferCheckinCadence } from './ai';
+import { sendPushToUser } from './push';
 
 // Fire-and-forget cadence inference after a goal is created. Resolves the
 // cadence from the model, then writes checkin_days + the first next_checkin_at
@@ -43,6 +44,12 @@ async function tick(): Promise<void> {
         [row.user_id, `Eish, just checking in - how is "${row.title}" going? Stuck on anything?`]
       );
       sent++;
+      // Push nudge rides the message (fire-and-forget; delivery is best effort).
+      void sendPushToUser(row.user_id, {
+        title: 'Bra Hero checking in',
+        body: `How is "${row.title}" going?`,
+        url: '/',
+      }).catch(() => {});
     } catch (err) {
       // Row is already rescheduled; a failed send just delays the nudge.
       console.error('[checkin] send failed for goal', row.id, ':', err instanceof Error ? err.message : err);

@@ -225,3 +225,7 @@ CREATE TABLE IF NOT EXISTS move_logs_extras (
   notes text
 );
 
+
+-- Opportunities review workflow (E): coaches submit for review; admins approve.
+ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS review_status text NOT NULL DEFAULT 'approved' CHECK (review_status IN ('draft','pending','approved','rejected'));
+ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS review_note text;
