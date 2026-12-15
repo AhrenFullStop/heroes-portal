@@ -230,7 +230,7 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
   const PanelComponent = panel !== null ? PANEL_REGISTRY[panel]?.component : undefined;
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full max-w-3xl w-full mx-auto">
       {/* Chat header: brand + new conversation */}
       <div className="flex items-center justify-between px-4 pt-3">
         <div className="flex items-center gap-2 min-w-0">

@@ -1015,7 +1015,8 @@ export default function Admin({ role, onExperienceMember, onOpenDm }: { role?: s
   const [tab, setTab] = useState<AdminTab>(isCoachOnly ? 'accounts' : 'status');
 
   return (
-    <div className="h-full overflow-y-auto px-4 pt-4 pb-8 space-y-5">
+    <div className="h-full overflow-y-auto px-4 pt-4 pb-8 space-y-5 md:px-8 md:pt-6">
+      <div className="max-w-4xl mx-auto space-y-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h1 className="font-black text-xl">Eed</h1>
@@ -1057,6 +1058,7 @@ export default function Admin({ role, onExperienceMember, onOpenDm }: { role?: s
       {tab === 'accounts' && <AccountsPanel onOpenDm={onOpenDm} />}
             {tab === 'persona' && <PersonaPanel />}
       {tab === 'opportunities' && <OpportunitiesPanel />}
+    </div>
     </div>
   );
 }
