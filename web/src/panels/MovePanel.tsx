@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeft, CheckCircle2, Clock, Dumbbell, Flame, Plus, Share2, Trash2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronRight, ClipboardList, Clock, Dumbbell, Flame, Plus, Share2, Trash2 } from 'lucide-react';
 import { api } from '../api';
 import type { MoveType, ProgramItem, Workout, WorkoutLog, WorkoutProgram, WorkoutProgramDetail } from '../../../shared/types';
 import { buzz, MicroLabel, PanelHeader, PanelMount, PanelState } from './shared';
@@ -407,6 +407,32 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
     <PanelMount className="h-full overflow-y-auto px-4 pt-4 pb-8 space-y-4">
       <PanelHeader icon={Dumbbell} label="Move" onDismiss={onDismiss} />
 
+      {/* Programs: promoted to the top - it's the primary thing a member builds here */}
+      {programsLoaded && programs.length > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            buzz();
+            setShowBuilder(false);
+            setOpenProgram(null);
+            document.getElementById('programs-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          className="w-full flex items-center gap-3 rounded-2xl bg-violet-500/10 border border-violet-500/40 px-4 py-3 text-left hover:bg-violet-500/15 transition-colors"
+        >
+          <div className="w-10 h-10 rounded-xl bg-violet-500 flex items-center justify-center shrink-0">
+            <ClipboardList size={20} className="text-white" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-black text-violet-200">{programs.length} workout program{programs.length === 1 ? '' : 's'}</div>
+            <div className="text-[11px] text-violet-300/70 truncate">
+              {programs[0].name}
+              {programs.length > 1 ? ` + ${programs.length - 1} more` : ''} · build and share yours
+            </div>
+          </div>
+          <ChevronRight size={16} className="text-violet-300 shrink-0" />
+        </button>
+      )}
+
       {/* This-week banner */}
       <div className="bg-white rounded-2xl px-4 py-4 text-slate-950 shadow-lg shadow-black/20 flex items-center gap-4">
         <div className="w-12 h-12 rounded-2xl bg-amber-500 flex items-center justify-center shrink-0">
@@ -457,6 +483,11 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
       {loaded && types.length > 0 && (
         <div className="bg-white rounded-2xl p-4 text-slate-950 shadow-lg shadow-black/20 space-y-2">
           <MicroLabel>Log a movement</MicroLabel>
+
+          {/* Individual movements - the default surface */}
+          <div className="flex items-center gap-2 pt-1">
+            <MicroLabel>Log a movement</MicroLabel>
+          </div>
 
           {/* Suggestions: equipment-aware chips above the type picker */}
           {suggestions.length > 0 && (
@@ -608,6 +639,10 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
         <PanelState>No workouts listed yet.</PanelState>
       ) : (
         <div className="space-y-3">
+          <div className="flex items-center gap-2 pt-1">
+            <MicroLabel>Coached sessions</MicroLabel>
+            <span className="text-[10px] text-slate-400">full guided workouts · tap to log one</span>
+          </div>
           {workouts.map((w) => {
             const logged = loggedIds.has(w.id);
             return (
@@ -666,6 +701,7 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
       )}
 
       {/* Programs (G2): community list, detail view, builder */}
+      <div id="programs-section" />
       {programsLoaded && (
         <div className="bg-white rounded-2xl p-4 text-slate-950 shadow-lg shadow-black/20 space-y-2">
           <div className="flex items-center justify-between gap-2">
