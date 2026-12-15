@@ -87,6 +87,8 @@ export interface Goal {
   id: number;
   title: string;
   deadline?: string | null;
+  checkin_days?: number | null;
+  next_checkin_at?: string | null;
   status: 'active' | 'done' | 'archived';
   created_at: string;
   done_at: string | null;

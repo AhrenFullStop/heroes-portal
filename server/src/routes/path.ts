@@ -12,7 +12,7 @@ pathRouter.use(requireAuth);
 pathRouter.get('/goals', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const goalsRes = await pool.query(
-      `SELECT id, title, deadline::text, status, created_at::text, done_at::text FROM goals
+      `SELECT id, title, deadline::text, checkin_days, next_checkin_at::text, status, created_at::text, done_at::text FROM goals
        WHERE user_id = $1 ORDER BY (status = 'active') DESC, created_at DESC`,
       [req.user!.id]
     );
