@@ -4,6 +4,7 @@ import { Send, CheckCircle2, Mic, Flame, RotateCcw, ChevronDown } from 'lucide-r
 import { api } from '../api';
 import { buzz } from '../panels/shared';
 import { PANEL_REGISTRY, type PanelId } from '../panels';
+import { setGoalDeepLink } from '../panels/PathPanel';
 import type { ChatMessage, StreakInfo } from '../../../shared/types';
 
 interface Turn extends ChatMessage {
@@ -36,6 +37,8 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionLabels, setActionLabels] = useState<string[]>([]);
+  function openGoalEvent(goalId: number) { setGoalDeepLink(goalId); }
+  const [actionTargets, setActionTargets] = useState<{ label: string; panel: 'path' | 'money' | 'coach'; goalId: number | null }[]>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
   const sendingRef = useRef(false);
 
@@ -67,6 +70,7 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
     } catch { /* desktop */ }
     setMessages([]);
     setActionLabels([]);
+    setActionTargets([]);
     milestonesShown.current = new Set();
     try {
       await api.post('/chat/reset');
@@ -199,7 +203,7 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
     };
     setMessages((m) => [...m, optimistic]);
     try {
-      const res = await api.post<{ reply: string; actions: string[]; message_id?: number }>('/chat', { message: trimmed });
+      const res = await api.post<{ reply: string; actions: string[]; action_targets?: { label: string; panel: 'path' | 'money' | 'coach'; goalId: number | null }[]; message_id?: number }>('/chat', { message: trimmed });
       setMessages((m) => [
         ...m.map((t) => (t.id === optimistic.id ? { ...t, id: res.message_id ?? t.id, failed: false } : t)),
         {
@@ -210,6 +214,7 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
         },
       ]);
       setActionLabels(res.actions ?? []);
+      setActionTargets(res.action_targets ?? []);
       refreshStreak();
     } catch (err: any) {
       if (err?.status === 401) {
@@ -341,7 +346,20 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
           <div className="space-y-1.5 pt-1">
             {actionLabels.map((label, i) => {
               // Goal-shaped actions become shortcuts to the My Goals panel.
-              const goalish = /goal|savings goal|commitment/i.test(label);
+              // Server-declared target wins; label heuristic only as a fallback.
+              const target = actionTargets.find((t) => t.label === label);
+              const goalish = target?.panel === 'path' || /goal|savings goal|commitment/i.test(label);
+              const openTarget = () => {
+                buzz();
+                if (target?.goalId != null) {
+                  openGoalEvent(target.goalId);
+                  onOpenPanel('path');
+                } else if (target?.panel) {
+                  onOpenPanel(target.panel);
+                } else if (goalish) {
+                  onOpenPanel('path');
+                }
+              };
               return (
                 <motion.button
                   key={i}
@@ -349,7 +367,7 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
                   initial={{ opacity: 0, x: -8 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: i * 0.08 }}
-                  onClick={goalish ? () => { buzz(); onOpenPanel('path'); } : undefined}
+                  onClick={goalish || target ? openTarget : undefined}
                   className={`flex items-center gap-2 text-emerald-400 text-xs bg-emerald-950/30 border border-emerald-900/40 rounded-full px-3 py-1.5 w-fit ${goalish ? 'cursor-pointer hover:border-emerald-500/60 active:scale-95 transition' : ''}`}
                 >
                   <CheckCircle2 size={13} />

@@ -366,7 +366,7 @@ function AccountsPanel({ onOpenDm, canManage = true }: { onOpenDm?: (userId: num
           {users.map((u) => (
             <div
               key={u.id}
-              className={`flex items-center justify-between rounded-xl px-4 py-3 border ${
+              className={`flex rounded-xl px-4 py-3 border flex-col ${resetFor === u.id ? '' : 'justify-between'} ${
                 u.role === 'admin'
                   ? 'bg-amber-500/10 border-amber-500/40'
                   : u.role === 'coach'
@@ -374,6 +374,7 @@ function AccountsPanel({ onOpenDm, canManage = true }: { onOpenDm?: (userId: num
                     : 'bg-slate-900 border-slate-800'
               }`}
             >
+              <div className="flex items-center justify-between gap-2 w-full">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-bold truncate">{u.display_name}</span>
@@ -434,25 +435,27 @@ function AccountsPanel({ onOpenDm, canManage = true }: { onOpenDm?: (userId: num
                   </button>
                 </div>
               )}
+              </div>
+              {resetFor === u.id && (
+                <form onSubmit={doReset} className="mt-3 flex gap-2 w-full">
+                  <input
+                    type="password"
+                    value={resetPw}
+                    onChange={(e) => setResetPw(e.target.value)}
+                    placeholder="New password"
+                    minLength={4}
+                    required
+                    autoFocus
+                    className="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-amber-500"
+                  />
+                  <button type="submit" className="bg-amber-500 text-slate-950 font-bold rounded-xl px-4 text-sm">
+                    Set
+                  </button>
+                </form>
+              )}
             </div>
           ))}
         </div>
-        {resetFor != null && (
-          <form onSubmit={doReset} className="mt-2 flex gap-2">
-            <input
-              type="password"
-              value={resetPw}
-              onChange={(e) => setResetPw(e.target.value)}
-              placeholder="New password"
-              minLength={4}
-              required
-              className="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-amber-500"
-            />
-            <button type="submit" className="bg-amber-500 text-slate-950 font-bold rounded-xl px-4 text-sm">
-              Set
-            </button>
-          </form>
-        )}
       </section>
 
       <section>

@@ -525,6 +525,13 @@ function GoalCard({
   );
 }
 
+// One-shot deep link: chat goal chips set this before opening the panel so My Goals
+// highlights (scrolls to) that exact goal.
+let goalDeepLink: number | null = null;
+export function setGoalDeepLink(goalId: number): void {
+  goalDeepLink = goalId;
+}
+
 export default function PathPanel({ onDismiss }: { onDismiss?: () => void }) {
   const [goals, setGoals] = useState<Goal[]>([]);
   const [streak, setStreak] = useState<StreakInfo | null>(null);
@@ -561,6 +568,17 @@ export default function PathPanel({ onDismiss }: { onDismiss?: () => void }) {
       alive = false;
     };
   }, []);
+
+  // Consume the chat deep link once goals are loaded: scroll to that goal card.
+  useEffect(() => {
+    if (!loaded || goalDeepLink == null) return;
+    const id = goalDeepLink;
+    const t = window.setTimeout(() => {
+      document.querySelector(`[data-goal-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      goalDeepLink = null;
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [loaded]);
 
   function flashError(message: string) {
     setFlash(message);
@@ -748,8 +766,8 @@ export default function PathPanel({ onDismiss }: { onDismiss?: () => void }) {
         <div className="space-y-3">
           <AnimatePresence initial={false}>
             {active.map((g) => (
+              <div key={g.id} data-goal-id={g.id} className="scroll-mt-4">
               <GoalCard
-                key={g.id}
                 goal={g}
                 onToggleStep={toggleStep}
                 onGoalStatus={applyGoalStatus}
@@ -770,6 +788,7 @@ export default function PathPanel({ onDismiss }: { onDismiss?: () => void }) {
                 onDeleted={(id) => setGoals((gs) => gs.filter((x) => x.id !== id))}
                 onError={flashError}
               />
+              </div>
             ))}
           </AnimatePresence>
         </div>
@@ -810,6 +829,7 @@ export default function PathPanel({ onDismiss }: { onDismiss?: () => void }) {
                 <div className="mt-3 space-y-3">
                   <AnimatePresence initial={false}>
                     {completed.map((g) => (
+                      <div key={g.id} data-goal-id={g.id} className="scroll-mt-4">
                       <GoalCard
                         key={g.id}
                         goal={g}
@@ -834,6 +854,7 @@ export default function PathPanel({ onDismiss }: { onDismiss?: () => void }) {
                         onDeleted={(id) => setGoals((gs) => gs.filter((x) => x.id !== id))}
                         onError={flashError}
                       />
+                      </div>
                     ))}
                   </AnimatePresence>
                 </div>

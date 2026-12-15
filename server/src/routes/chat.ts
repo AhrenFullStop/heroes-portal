@@ -97,6 +97,8 @@ async function buildContext(userId: number, displayName: string): Promise<Mentor
 
 interface ActionOutcome {
   label: string;
+  panel?: 'path' | 'money' | 'coach';
+  goalId?: number;
 }
 
 async function applyActions(userId: number, actions: ChatAction[], userMessage: string | null): Promise<ActionOutcome[]> {
@@ -129,7 +131,7 @@ async function applyActions(userId: number, actions: ChatAction[], userMessage: 
           void applyInferredCadence(goalId, a.title, steps, userMessage).catch((err) => {
             console.error('[chat] cadence inference failed:', err instanceof Error ? err.message : err);
           });
-          outcomes.push({ label: `New goal: ${a.title}${steps.length ? ` (${steps.length} steps)` : ''}` });
+          outcomes.push({ label: `New goal: ${a.title}${steps.length ? ` (${steps.length} steps)` : ''}`, panel: 'path', goalId });
           break;
         }
         case 'complete_step': {
@@ -325,6 +327,9 @@ chatRouter.post('/', requireAuth, async (req: Request, res: Response, next: Next
     res.json({
       reply: turn.reply,
       actions: outcomes.map((o) => o.label),
+      action_targets: outcomes
+        .filter((o) => o.panel != null)
+        .map((o) => ({ label: o.label, panel: o.panel, goalId: o.goalId ?? null })),
       message_id: savedAssistant.rows[0].id,
     });
   } catch (err) {
