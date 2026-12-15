@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, CheckCircle2, ChevronRight, ClipboardList, Clock, Dumbbell, Flame, Plus, Share2, Trash2 } from 'lucide-react';
 import { api } from '../api';
-import type { MoveType, ProgramItem, Workout, WorkoutLog, WorkoutProgram, WorkoutProgramDetail } from '../../../shared/types';
+import type { Exercise, MoveType, ProgramItem, Workout, WorkoutLog, WorkoutProgram, WorkoutProgramDetail } from '../../../shared/types';
 import { buzz, MicroLabel, PanelHeader, PanelMount, PanelState } from './shared';
 
 const inputCls =
@@ -35,35 +35,27 @@ function logLabel(l: WorkoutLog, workouts: Workout[], types: MoveType[]): string
   return l.note || 'Session';
 }
 
-/** Explainer emoji per move, matched by keyword (works for seeded titles + custom names). */
-const EMOJI_KEYWORDS: Record<string, string> = {
-  push: '🙆',
-  squat: '🦵',
-  plank: '🧘',
-  core: '🧘',
-  run: '🏃',
-  sprint: '🏃',
-  stretch: '🤸',
-  mobility: '🤸',
+/** A recent individual-exercise log from GET /move/exercises/log. */
+interface ExerciseLog {
+  id: number;
+  exercise_id: number;
+  name: string;
+  emoji: string;
+  sets: number | null;
+  reps: number | null;
+  weight_kg: number | null;
+  logged_on: string;
+}
+
+const EQUIPMENT_LABELS: Record<Exercise['equipment'], string> = {
+  none: 'At home',
+  basic: 'Basic kit',
+  gym: 'Gym',
 };
-const DEFAULT_MOVE_EMOJI = '💪';
-
-function moveEmoji(name: string): string {
-  const lower = name.trim().toLowerCase();
-  for (const [keyword, emoji] of Object.entries(EMOJI_KEYWORDS)) {
-    if (lower.includes(keyword)) return emoji;
-  }
-  return DEFAULT_MOVE_EMOJI;
-}
-
-function moveDescription(name: string, workouts: Workout[]): string {
-  const w = workouts.find((x) => x.title.trim().toLowerCase() === name.trim().toLowerCase());
-  return w?.description || '';
-}
 
 interface BuilderRow {
   key: number;
-  move: string; // types list id as string, '' = none
+  exercise: string; // exercises list id as string, '' = none
   sets: string;
   reps: string;
   day: string;
@@ -86,11 +78,11 @@ function groupByDay(items: ProgramItem[]): Map<number, ProgramItem[]> {
   return byDay;
 }
 
-/** Sessions logged per day over the last 30 days, oldest first. */
-function perDayCounts(logs: WorkoutLog[]): { date: string; n: number }[] {
+/** Logged entries (workout sessions + individual exercises) per day over the last 30 days, oldest first. */
+function perDayCounts(dates: string[]): { date: string; n: number }[] {
   const byDate = new Map<string, number>();
-  for (const l of logs) {
-    const key = l.done_on.slice(0, 10);
+  for (const d of dates) {
+    const key = d.slice(0, 10);
     byDate.set(key, (byDate.get(key) ?? 0) + 1);
   }
   const days: { date: string; n: number }[] = [];
@@ -109,20 +101,24 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
   const [workouts, setWorkouts] = useState<Workout[]>([]);
   const [logs, setLogs] = useState<WorkoutLog[]>([]);
   const [types, setTypes] = useState<MoveType[]>([]);
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [exLogs, setExLogs] = useState<ExerciseLog[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
   const [loggedIds, setLoggedIds] = useState<Set<number>>(new Set());
 
-  // Custom-movement logging
-  const [selectedTypeId, setSelectedTypeId] = useState<number | null>(null);
+  // Exercise logging (the primary surface): equipment filter + selected exercise
+  const [selectedExerciseId, setSelectedExerciseId] = useState<number | null>(null);
   const [weight, setWeight] = useState('');
+  const [sets, setSets] = useState('');
   const [reps, setReps] = useState('');
-  const [loggingMove, setLoggingMove] = useState(false);
+  const [loggingExercise, setLoggingExercise] = useState(false);
 
-  // "+ custom" inline type creation
+  // "+ custom" inline exercise creation
   const [showCustomInput, setShowCustomInput] = useState(false);
-  const [newTypeName, setNewTypeName] = useState('');
-  const [addingType, setAddingType] = useState(false);
+  const [newExerciseName, setNewExerciseName] = useState('');
+  const [newExerciseHowTo, setNewExerciseHowTo] = useState('');
+  const [addingExercise, setAddingExercise] = useState(false);
 
   // Share-to-Circle prompt after a log
   const [sharePrompt, setSharePrompt] = useState<{ message: string } | null>(null);
@@ -136,9 +132,10 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
   const [showBuilder, setShowBuilder] = useState(false);
   const [progName, setProgName] = useState('');
   const [progDesc, setProgDesc] = useState('');
-  const [progLevel, setProgLevel] = useState<'home' | 'gym'>('home');
+  const [progLevel, setProgLevel] = useState<Exercise['equipment']>('none');
   const [builderRows, setBuilderRows] = useState<BuilderRow[]>([]);
-  const [suggestionFilter, setSuggestionFilter] = useState<'home' | 'gym'>('home');
+  const [equipmentFilter, setEquipmentFilter] = useState<Exercise['equipment']>('none');
+  const [howToExpanded, setHowToExpanded] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -146,12 +143,16 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
       api.get<{ workouts: Workout[] }>('/move/workouts'),
       api.get<{ logs: WorkoutLog[]; this_week: number }>('/move/logs?limit=30'),
       api.get<{ types: MoveType[] }>('/move/types'),
+      api.get<{ exercises: Exercise[] }>('/move/exercises'),
+      api.get<{ logs: ExerciseLog[] }>('/move/exercises/log'),
     ])
-      .then(([w, l, t]) => {
+      .then(([w, l, t, ex, exl]) => {
         if (!alive) return;
         setWorkouts(w.workouts);
         setLogs(l.logs);
         setTypes(t.types);
+        setExercises(ex.exercises);
+        setExLogs(exl.logs);
         setLoaded(true);
       })
       .catch(() => {
@@ -183,11 +184,12 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
     };
   }, []);
 
-  // Equipment-aware suggestions: seeded workouts filtered by level, shown as chips.
-  const suggestions = useMemo(
-    () => workouts.filter((w) => w.level === suggestionFilter).slice(0, 4),
-    [workouts, suggestionFilter]
+  // Exercises available in the picker, filtered by the selected equipment chip.
+  const visibleExercises = useMemo(
+    () => exercises.filter((e) => e.equipment === equipmentFilter),
+    [exercises, equipmentFilter]
   );
+  const selectedExercise = exercises.find((e) => e.id === selectedExerciseId) ?? null;
 
   function refreshPrograms(): void {
     api
@@ -215,10 +217,10 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
     buzz();
     setOpenProgram(null);
     setShowBuilder(true);
-    setBuilderRows([{ key: builderKeySeq++, move: '', sets: '', reps: '', day: '1' }]);
+    setBuilderRows([{ key: builderKeySeq++, exercise: '', sets: '', reps: '', day: '1' }]);
     setProgName('');
     setProgDesc('');
-    setProgLevel('home');
+    setProgLevel('none');
   }
 
   function updateRow(key: number, patch: Partial<BuilderRow>): void {
@@ -229,7 +231,7 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
     buzz();
     setBuilderRows((rows) => [
       ...rows,
-      { key: builderKeySeq++, move: '', sets: '', reps: '', day: String(rows.length ? Number(rows[rows.length - 1].day) || 1 : 1) },
+      { key: builderKeySeq++, exercise: '', sets: '', reps: '', day: String(rows.length ? Number(rows[rows.length - 1].day) || 1 : 1) },
     ]);
   }
 
@@ -242,12 +244,10 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
     const name = progName.trim();
     const items = builderRows
       .map((r) => {
-        const id = Number(r.move);
+        const id = Number(r.exercise);
         if (!Number.isFinite(id) || id <= 0) return null;
-        const t = types.find((x) => x.id === id);
         return {
-          move_type_id: t?.is_custom ? id : null,
-          workout_id: t && !t.is_custom ? id : null,
+          exercise_id: id,
           day_index: Math.max(0, (Number(r.day) || 1) - 1),
           sets: parseNumStatic(r.sets),
           reps: parseNumStatic(r.reps),
@@ -298,16 +298,18 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
     });
   }
 
-  // Weekly count, computed client-side from the last 7 days of logs.
-  const weekCount = logs.filter((l) => inLast7d(l.done_on)).length;
+  // Weekly count, computed client-side from the last 7 days of both log kinds.
+  const weekCount =
+    logs.filter((l) => inLast7d(l.done_on)).length + exLogs.filter((l) => inLast7d(l.logged_on)).length;
 
-  const dayCounts = useMemo(() => perDayCounts(logs), [logs]);
-  const recent = logs.slice(0, 8);
+  const dayCounts = useMemo(
+    () => perDayCounts([...logs.map((l) => l.done_on), ...exLogs.map((l) => l.logged_on)]),
+    [logs, exLogs]
+  );
+  const recentEx = exLogs.slice(0, 6);
+  const recentSessions = logs.slice(0, 3);
 
-  function offerShare(label: string, weightKg: number | null, repsN: number | null) {
-    const bits: string[] = [];
-    if (weightKg != null) bits.push(`${weightKg}kg`);
-    if (repsN != null) bits.push(`x${repsN}`);
+  function offerShare(label: string, bits: string[]) {
     setSharePrompt({
       message: bits.length ? `Logged: ${label} — ${bits.join(' ')}` : `Logged: ${label}`,
     });
@@ -319,45 +321,55 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
     return Number.isFinite(n) && n > 0 ? n : null;
   }
 
-  async function createCustomType(e: React.FormEvent) {
+  async function createCustomExercise(e: React.FormEvent) {
     e.preventDefault();
-    const name = newTypeName.trim();
-    if (addingType || !name) return;
+    const name = newExerciseName.trim();
+    if (addingExercise || !name) return;
     buzz();
-    setAddingType(true);
+    setAddingExercise(true);
     try {
-      const r = await api.post<{ type: MoveType }>('/move/types', { name });
-      setTypes((ts) => [...ts, r.type]);
-      setSelectedTypeId(r.type.id);
-      setNewTypeName('');
+      const r = await api.post<{ exercise: Exercise }>('/move/exercises', {
+        name,
+        how_to: newExerciseHowTo.trim() || undefined,
+        equipment: equipmentFilter,
+      });
+      setExercises((xs) => [...xs, r.exercise]);
+      setSelectedExerciseId(r.exercise.id);
+      setNewExerciseName('');
+      setNewExerciseHowTo('');
       setShowCustomInput(false);
     } catch {
-      // Type creation is best-effort; the picker stays usable.
+      // Exercise creation is best-effort; the picker stays usable.
     } finally {
-      setAddingType(false);
+      setAddingExercise(false);
     }
   }
 
-  async function logMovement() {
-    if (loggingMove || selectedTypeId == null) return;
+  async function logExercise() {
+    if (loggingExercise || selectedExerciseId == null) return;
     buzz();
-    setLoggingMove(true);
-    const weightKg = parseNum(weight);
+    setLoggingExercise(true);
+    const setsN = parseNum(sets);
     const repsN = parseNum(reps);
-    const body: Record<string, unknown> = { move_type_id: selectedTypeId };
-    if (weightKg != null) body.weight_kg = weightKg;
+    const body: Record<string, unknown> = { exercise_id: selectedExerciseId };
+    if (setsN != null) body.sets = setsN;
     if (repsN != null) body.reps = repsN;
     try {
-      const r = await api.post<{ log: WorkoutLog; this_week: number }>('/move/logs', body);
-      setLogs((ls) => [r.log, ...ls]);
-      const t = types.find((x) => x.id === selectedTypeId);
-      offerShare(t ? t.name : 'Session', weightKg, repsN);
-      setWeight('');
+      const r = await api.post<{ log: ExerciseLog }>('/move/exercises/log', body);
+      setExLogs((ls) => [r.log, ...ls]);
+      const ex = exercises.find((x) => x.id === selectedExerciseId);
+      const bits: string[] = [];
+      if (setsN != null) bits.push(`${setsN}×${repsN ?? '?'}`);
+      const weightKg = parseNum(weight);
+      if (weightKg != null) bits.push(`@ ${weightKg}kg`);
+      offerShare(ex ? ex.name : 'Exercise', bits);
+      setSets('');
       setReps('');
+      setWeight('');
     } catch {
       // Leave the inputs as-is so the member can retry.
     } finally {
-      setLoggingMove(false);
+      setLoggingExercise(false);
     }
   }
 
@@ -370,7 +382,7 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
         workout_id: w.id,
       });
       setLogs((ls) => [r.log, ...ls]);
-      offerShare(w.title, null, null);
+      offerShare(w.title, []);
     } catch {
       setLoggedIds((s) => {
         const next = new Set(s);
@@ -443,7 +455,7 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
             {weekCount}
             <span className="text-sm font-bold text-slate-400 ml-1">this week</span>
           </div>
-          <MicroLabel>{weekCount === 1 ? 'session logged' : 'sessions logged'}</MicroLabel>
+          <MicroLabel>{weekCount === 1 ? 'log this week' : 'logs this week'}</MicroLabel>
         </div>
       </div>
 
@@ -479,72 +491,49 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
         </motion.div>
       )}
 
-      {/* Log a movement: type picker + optional strength extras */}
-      {loaded && types.length > 0 && (
+      {/* Log an exercise: exercise-first picker + how-to explainer + strength extras */}
+      {loaded && exercises.length > 0 && (
         <div className="bg-white rounded-2xl p-4 text-slate-950 shadow-lg shadow-black/20 space-y-2">
-          <MicroLabel>Log a movement</MicroLabel>
+          <MicroLabel>Log an exercise</MicroLabel>
 
-          {/* Individual movements - the default surface */}
-          <div className="flex items-center gap-2 pt-1">
-            <MicroLabel>Log a movement</MicroLabel>
+          {/* Equipment filter chips: same chip pattern as before, now over the exercise catalogue */}
+          <div className="flex gap-1.5">
+            {(['none', 'basic', 'gym'] as const).map((eq) => (
+              <button
+                key={eq}
+                type="button"
+                onClick={() => {
+                  buzz();
+                  setEquipmentFilter(eq);
+                }}
+                aria-pressed={equipmentFilter === eq}
+                className={`min-h-8 px-2.5 rounded-full text-[11px] font-bold transition-colors ${
+                  equipmentFilter === eq
+                    ? 'bg-slate-950 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {EQUIPMENT_LABELS[eq]}
+              </button>
+            ))}
           </div>
 
-          {/* Suggestions: equipment-aware chips above the type picker */}
-          {suggestions.length > 0 && (
-            <div className="flex items-center gap-2">
-              <div className="flex gap-1.5 shrink-0">
-                {(['home', 'gym'] as const).map((lv) => (
-                  <button
-                    key={lv}
-                    type="button"
-                    onClick={() => {
-                      buzz();
-                      setSuggestionFilter(lv);
-                    }}
-                    aria-pressed={suggestionFilter === lv}
-                    className={`min-h-8 px-2.5 rounded-full text-[11px] font-bold transition-colors ${
-                      suggestionFilter === lv
-                        ? 'bg-slate-950 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    {lv === 'home' ? 'At home' : 'Gym'}
-                  </button>
-                ))}
-              </div>
-              <div className="flex gap-1.5 overflow-x-auto min-w-0">
-                {suggestions.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      buzz();
-                      setSelectedTypeId(s.id);
-                    }}
-                    className={`min-h-8 px-2.5 rounded-full text-[11px] font-bold whitespace-nowrap transition-colors shrink-0 ${
-                      selectedTypeId === s.id
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'bg-amber-500/10 text-amber-700 hover:bg-amber-500/20'
-                    }`}
-                  >
-                    {moveEmoji(s.title)} {s.title}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
           <div className="flex gap-2">
             <select
-              value={selectedTypeId ?? ''}
-              onChange={(e) => setSelectedTypeId(e.target.value === '' ? null : Number(e.target.value))}
-              aria-label="Movement type"
+              value={selectedExerciseId ?? ''}
+              onChange={(e) => {
+                buzz();
+                setSelectedExerciseId(e.target.value === '' ? null : Number(e.target.value));
+                setHowToExpanded(false);
+              }}
+              aria-label="Exercise"
               className={`${inputCls} flex-1 min-w-0`}
             >
-              <option value="">Choose a movement…</option>
-              {types.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                  {t.is_custom ? ' (custom)' : ''}
+              <option value="">Choose an exercise…</option>
+              {visibleExercises.map((ex) => (
+                <option key={ex.id} value={ex.id}>
+                  {ex.emoji} {ex.name}
+                  {ex.is_custom ? ' (custom)' : ''}
                 </option>
               ))}
             </select>
@@ -563,70 +552,100 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
           </div>
 
           {showCustomInput && (
-            <form onSubmit={createCustomType} className="flex gap-2">
+            <form onSubmit={createCustomExercise} className="space-y-2">
               <input
-                value={newTypeName}
-                onChange={(e) => setNewTypeName(e.target.value)}
+                value={newExerciseName}
+                onChange={(e) => setNewExerciseName(e.target.value)}
                 placeholder="e.g. Bench press"
                 maxLength={60}
-                aria-label="New movement type name"
+                aria-label="New exercise name"
+                className={`${inputCls} flex-1 min-w-0`}
+              />
+              <input
+                value={newExerciseHowTo}
+                onChange={(e) => setNewExerciseHowTo(e.target.value)}
+                placeholder="How to do it (optional)"
+                maxLength={200}
+                aria-label="How to do the exercise"
                 className={`${inputCls} flex-1 min-w-0`}
               />
               <button
                 type="submit"
-                disabled={addingType || !newTypeName.trim()}
-                className="min-h-11 px-4 rounded-xl bg-amber-500 text-slate-950 text-sm font-black hover:bg-amber-400 transition-colors disabled:opacity-40 shrink-0"
+                disabled={addingExercise || !newExerciseName.trim()}
+                className="min-h-11 w-full px-4 rounded-xl bg-amber-500 text-slate-950 text-sm font-black hover:bg-amber-400 transition-colors disabled:opacity-40"
               >
-                {addingType ? '…' : 'Add'}
+                {addingExercise ? '…' : 'Add exercise'}
               </button>
             </form>
           )}
 
-          {/* Explainer: large emoji + description for the selected move */}
-          {selectedTypeId != null &&
-            (() => {
-              const t = types.find((x) => x.id === selectedTypeId);
-              if (!t) return null;
-              const desc = moveDescription(t.name, workouts);
-              return (
-                <div className="flex items-center gap-3 bg-slate-50 rounded-xl px-3 py-2.5">
-                  <span className="text-3xl leading-none shrink-0" role="img" aria-label={t.name}>
-                    {moveEmoji(t.name)}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold truncate">{t.name}</p>
-                    {desc && <p className="text-[11px] text-slate-500 leading-snug">{desc}</p>}
-                  </div>
-                </div>
-              );
-            })()}
+          {/* Explainer: emoji + how_to for the selected exercise, clamped to 2 lines with a "more" tap */}
+          {selectedExercise && (
+            <div className="flex items-start gap-3 bg-slate-50 rounded-xl px-3 py-2.5">
+              <span className="text-3xl leading-none shrink-0" role="img" aria-label={selectedExercise.name}>
+                {selectedExercise.emoji}
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-bold truncate">{selectedExercise.name}</p>
+                {selectedExercise.how_to && (
+                  <p
+                    className={`text-[11px] text-slate-500 leading-snug mt-0.5 ${
+                      howToExpanded ? '' : 'line-clamp-2'
+                    }`}
+                  >
+                    {selectedExercise.how_to}
+                  </p>
+                )}
+                {selectedExercise.how_to && selectedExercise.how_to.length > 90 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      buzz();
+                      setHowToExpanded((v) => !v);
+                    }}
+                    className="text-[11px] font-bold text-amber-600 hover:text-amber-700 mt-0.5"
+                  >
+                    {howToExpanded ? 'less' : 'more'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <input
-              inputMode="decimal"
-              value={weight}
-              onChange={(e) => setWeight(e.target.value.replace(/[^0-9.]/g, ''))}
-              placeholder="Weight (kg) — optional"
-              aria-label="Weight in kilograms"
+              inputMode="numeric"
+              value={sets}
+              onChange={(e) => setSets(e.target.value.replace(/[^0-9]/g, ''))}
+              placeholder="Sets"
+              aria-label="Sets"
               className={inputCls}
             />
             <input
               inputMode="numeric"
               value={reps}
               onChange={(e) => setReps(e.target.value.replace(/[^0-9]/g, ''))}
-              placeholder="Reps — optional"
+              placeholder="Reps"
               aria-label="Repetitions"
+              className={inputCls}
+            />
+            <input
+              inputMode="decimal"
+              value={weight}
+              onChange={(e) => setWeight(e.target.value.replace(/[^0-9.]/g, ''))}
+              placeholder="kg"
+              aria-label="Weight in kilograms"
               className={inputCls}
             />
           </div>
 
           <button
             type="button"
-            onClick={logMovement}
-            disabled={loggingMove || selectedTypeId == null}
+            onClick={logExercise}
+            disabled={loggingExercise || selectedExerciseId == null}
             className="w-full min-h-12 rounded-xl bg-amber-500 text-slate-950 text-sm font-black hover:bg-amber-400 transition-colors disabled:opacity-40"
           >
-            {loggingMove ? 'Logging…' : 'Log it'}
+            {loggingExercise ? 'Logging…' : 'Log it'}
           </button>
         </div>
       )}
@@ -751,75 +770,87 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
                 className={inputCls}
               />
               <div className="flex gap-1.5">
-                {(['home', 'gym'] as const).map((lv) => (
+                {(['none', 'basic', 'gym'] as const).map((eq) => (
                   <button
-                    key={lv}
+                    key={eq}
                     type="button"
                     onClick={() => {
                       buzz();
-                      setProgLevel(lv);
+                      setProgLevel(eq);
                     }}
-                    aria-pressed={progLevel === lv}
+                    aria-pressed={progLevel === eq}
                     className={`min-h-9 px-3 rounded-xl text-xs font-bold transition-colors ${
-                      progLevel === lv ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      progLevel === eq ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                     }`}
                   >
-                    {lv === 'home' ? 'At home' : 'Gym'}
+                    {EQUIPMENT_LABELS[eq]}
                   </button>
                 ))}
               </div>
 
-              {builderRows.map((r) => (
-                <div key={r.key} className="flex gap-1.5 items-center">
-                  <select
-                    value={r.move}
-                    onChange={(e) => updateRow(r.key, { move: e.target.value })}
-                    aria-label="Movement"
-                    className={`${inputCls} min-h-9 flex-1 min-w-0 py-1`}
-                  >
-                    <option value="">Choose a move…</option>
-                    {types.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                        {t.is_custom ? ' (custom)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    inputMode="numeric"
-                    value={r.sets}
-                    onChange={(e) => updateRow(r.key, { sets: e.target.value.replace(/[^0-9]/g, '') })}
-                    placeholder="sets"
-                    aria-label="Sets"
-                    className={`${inputCls} min-h-9 w-14 px-2 py-1`}
-                  />
-                  <input
-                    inputMode="numeric"
-                    value={r.reps}
-                    onChange={(e) => updateRow(r.key, { reps: e.target.value.replace(/[^0-9]/g, '') })}
-                    placeholder="reps"
-                    aria-label="Reps"
-                    className={`${inputCls} min-h-9 w-14 px-2 py-1`}
-                  />
-                  <input
-                    inputMode="numeric"
-                    value={r.day}
-                    onChange={(e) => updateRow(r.key, { day: e.target.value.replace(/[^0-9]/g, '') })}
-                    placeholder="day"
-                    aria-label="Day"
-                    className={`${inputCls} min-h-9 w-12 px-2 py-1`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeRow(r.key)}
-                    disabled={builderRows.length <= 1}
-                    aria-label="Remove move"
-                    className="min-h-9 min-w-9 rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200 transition-colors flex items-center justify-center disabled:opacity-30 shrink-0"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))}
+              {builderRows.map((r) => {
+                const rowEx = exercises.find((x) => x.id === Number(r.exercise)) ?? null;
+                return (
+                  <div key={r.key} className="flex gap-1.5 items-center">
+                    <select
+                      value={r.exercise}
+                      onChange={(e) => updateRow(r.key, { exercise: e.target.value })}
+                      aria-label="Exercise"
+                      className={`${inputCls} min-h-9 flex-1 min-w-0 py-1`}
+                    >
+                      <option value="">Choose an exercise…</option>
+                      {exercises.map((ex) => (
+                        <option key={ex.id} value={ex.id}>
+                          {ex.emoji} {ex.name}
+                          {ex.is_custom ? ' (custom)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {rowEx && (
+                      <span
+                        className="text-lg leading-none shrink-0"
+                        role="img"
+                        aria-label={rowEx.name}
+                      >
+                        {rowEx.emoji}
+                      </span>
+                    )}
+                    <input
+                      inputMode="numeric"
+                      value={r.sets}
+                      onChange={(e) => updateRow(r.key, { sets: e.target.value.replace(/[^0-9]/g, '') })}
+                      placeholder="sets"
+                      aria-label="Sets"
+                      className={`${inputCls} min-h-9 w-14 px-2 py-1`}
+                    />
+                    <input
+                      inputMode="numeric"
+                      value={r.reps}
+                      onChange={(e) => updateRow(r.key, { reps: e.target.value.replace(/[^0-9]/g, '') })}
+                      placeholder="reps"
+                      aria-label="Reps"
+                      className={`${inputCls} min-h-9 w-14 px-2 py-1`}
+                    />
+                    <input
+                      inputMode="numeric"
+                      value={r.day}
+                      onChange={(e) => updateRow(r.key, { day: e.target.value.replace(/[^0-9]/g, '') })}
+                      placeholder="day"
+                      aria-label="Day"
+                      className={`${inputCls} min-h-9 w-12 px-2 py-1`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeRow(r.key)}
+                      disabled={builderRows.length <= 1}
+                      aria-label="Remove exercise"
+                      className="min-h-9 min-w-9 rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200 transition-colors flex items-center justify-center disabled:opacity-30 shrink-0"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                );
+              })}
 
               <div className="flex gap-2">
                 <button
@@ -828,19 +859,19 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
                   disabled={builderRows.length >= 30}
                   className="min-h-11 px-4 rounded-xl bg-slate-100 text-slate-600 text-sm font-bold hover:bg-slate-200 transition-colors disabled:opacity-40"
                 >
-                  + Add move
+                  + Add exercise
                 </button>
                 <button
                   type="button"
                   onClick={saveProgram}
-                  disabled={programBusy || !progName.trim() || builderRows.every((r) => r.move === '')}
+                  disabled={programBusy || !progName.trim() || builderRows.every((r) => r.exercise === '')}
                   className="flex-1 min-h-11 rounded-xl bg-amber-500 text-slate-950 text-sm font-black hover:bg-amber-400 transition-colors disabled:opacity-40"
                 >
                   {programBusy ? 'Saving…' : 'Save program'}
                 </button>
               </div>
               <p className="text-[11px] text-slate-400">
-                Day numbers group the moves into training days. Up to 30 moves.
+                Day numbers group the exercises into training days. Up to 30 exercises.
               </p>
             </div>
           ) : openProgram ? (
@@ -866,10 +897,6 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
                   </button>
                 )}
               </div>
-              {openProgram.description && (
-                <p className="text-xs text-slate-600 leading-relaxed">{openProgram.description}</p>
-              )}
-
               {[...groupByDay(openProgram.items).entries()].map(([day, items]) => (
                 <div key={day} className="bg-slate-50 rounded-xl p-3">
                   <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
@@ -878,8 +905,12 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
                   <ul className="mt-1.5 space-y-1">
                     {items.map((it) => (
                       <li key={it.id} className="flex items-center gap-2 text-sm">
-                        <span className="text-lg leading-none shrink-0" role="img" aria-label={it.move_name ?? 'move'}>
-                          {it.move_emoji ?? '💪'}
+                        <span
+                          className="text-lg leading-none shrink-0"
+                          role="img"
+                          aria-label={it.move_name ?? 'exercise'}
+                        >
+                          {it.move_emoji_db ?? it.move_emoji ?? '💪'}
                         </span>
                         <span className="font-bold truncate min-w-0">
                           {it.move_name ?? 'Move removed'}
@@ -941,16 +972,15 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
           )}
         </div>
       )}
-
-      {/* Progress: 30-day chart + recent logs */}
-      {loaded && !error && logs.length > 0 && (
+      {/* Progress: 30-day chart + recent exercise logs + recent sessions */}
+      {loaded && !error && (logs.length > 0 || exLogs.length > 0) && (
         <div className="bg-white rounded-2xl p-4 text-slate-950 shadow-lg shadow-black/20 space-y-3">
           <MicroLabel>Last 30 days</MicroLabel>
           <svg
             viewBox="0 0 100 30"
             className="w-full h-12"
             role="img"
-            aria-label="Sessions logged per day, last 30 days"
+            aria-label="Exercises and sessions logged per day, last 30 days"
             preserveAspectRatio="none"
           >
             <line x1="0" y1="26" x2="100" y2="26" className="stroke-slate-200" strokeWidth="0.5" />
@@ -961,28 +991,43 @@ export default function MovePanel({ onDismiss }: { onDismiss?: () => void }) {
             )}
           </svg>
 
-          <div>
-            <MicroLabel>Recent</MicroLabel>
-            <ul className="mt-1.5 space-y-1.5">
-              {recent.map((l) => {
-                const label = logLabel(l, workouts, types);
-                const bits: string[] = [];
-                if (l.weight_kg != null) bits.push(`${l.weight_kg}kg`);
-                if (l.reps != null) bits.push(`x${l.reps}`);
-                return (
+          {recentEx.length > 0 && (
+            <div>
+              <MicroLabel>Recent exercises</MicroLabel>
+              <ul className="mt-1.5 space-y-1.5">
+                {recentEx.map((l) => {
+                  const bits: string[] = [];
+                  if (l.sets != null) bits.push(`${l.sets}×${l.reps ?? '?'}`);
+                  if (l.weight_kg != null) bits.push(`@ ${l.weight_kg}kg`);
+                  return (
+                    <li key={l.id} className="flex items-center justify-between gap-2 text-sm">
+                      <span className="font-bold truncate">
+                        {l.emoji} {l.name}
+                        {bits.length > 0 && (
+                          <span className="text-slate-500 font-normal"> — {bits.join(' ')}</span>
+                        )}
+                      </span>
+                      <span className="text-[11px] text-slate-400 shrink-0">{l.logged_on.slice(0, 10)}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+
+          {recentSessions.length > 0 && (
+            <div>
+              <MicroLabel>Recent sessions</MicroLabel>
+              <ul className="mt-1.5 space-y-1.5">
+                {recentSessions.map((l) => (
                   <li key={l.id} className="flex items-center justify-between gap-2 text-sm">
-                    <span className="font-bold truncate">
-                      {label}
-                      {bits.length > 0 && (
-                        <span className="text-slate-500 font-normal"> — {bits.join(' ')}</span>
-                      )}
-                    </span>
+                    <span className="font-bold truncate">{logLabel(l, workouts, types)}</span>
                     <span className="text-[11px] text-slate-400 shrink-0">{l.done_on.slice(0, 10)}</span>
                   </li>
-                );
-              })}
-            </ul>
-          </div>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
     </PanelMount>
