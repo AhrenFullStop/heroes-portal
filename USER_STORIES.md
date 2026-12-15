@@ -106,3 +106,20 @@ Sipho's account (sipho / heroes123) carries intentional demo state so the walkth
 
 ## Known limits (honest list) — round 6 addendum
 - **Model outages degrade gracefully.** The mentor runs on `xgmi/Jupiter-320B-1000K` with automatic fallback to `gemini/gemini-2.5-flash`. During the Dec-3 staging-proxy outage (the whole `xgmi/` fleet returning 502 "Upstream request failed"), members kept a working mentor: fallback turns fired all actions (goals, money, coach escalation) with no raw-JSON leaks. Fallback adds ~10-15s per turn vs the primary's ~4s — noticeable but functional. Configurable via `AI_FALLBACK_MODEL` env.
+
+## Pilot readiness (Dec 15, 2026)
+
+**Staging URL:** https://app-g7jp5-8080.scd.zoskw.beta.runos.xyz
+
+**Test credentials:**
+- Admin (Eid / Kolping): `heroesadmin` / `HeroStaging2026a`
+- Member demo: `sipho` / `heroes123` (carries intentional demo state - goals, streak, coach thread)
+- Coach accounts (placeholder names, swap when the alumni coaches are confirmed): `coach02`..`coach06` / `Coach2026!` (role: coach - see the Coach Desk on their dashboard... note: coaches currently land on the member view; the coach desk lives on the admin dashboard by role admin. Coach-tier admin surface lands with the next round if the meeting wants coaches to see the desk.)
+
+**Pilot plan (agreed with Kolping, Dec 11):** 1-week pilot, ~10 boys from the ~20 with new Android phones; Kolping + Eid as admins; message framing = "tell us only what doesn't work". Next check-in: Thursday same time (Kolping from the Eastern Cape).
+
+**Known behaviors to brief testers on:**
+- Bra Hero answers within a few seconds normally; during model outages he takes ~15s (automatic fallback model) - not a freeze.
+- Goal reminders: Bra Hero decides a follow-up cadence when a goal is created (e.g. weekly for savings) and checks in on his own; no scheduling UI on purpose.
+- Push reminders: first visit shows one banner asking to turn on notifications - dismissible.
+- Coaches submit opportunities for review; only approved ones show to members.
