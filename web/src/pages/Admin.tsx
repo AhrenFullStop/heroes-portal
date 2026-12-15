@@ -365,30 +365,60 @@ function AccountsPanel({ onOpenDm, canManage = true }: { onOpenDm?: (userId: num
           {users.map((u) => (
             <div
               key={u.id}
-              className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl px-4 py-3"
+              className={`flex items-center justify-between rounded-xl px-4 py-3 border ${
+                u.role === 'admin'
+                  ? 'bg-amber-500/10 border-amber-500/40'
+                  : u.role === 'coach'
+                    ? 'bg-violet-500/10 border-violet-500/40'
+                    : 'bg-slate-900 border-slate-800'
+              }`}
             >
-              <div>
-                <div className="text-sm font-bold">
-                  {u.display_name}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold truncate">{u.display_name}</span>
                   {u.role === 'admin' && (
-                    <span className="ml-2 text-[9px] uppercase tracking-wider bg-amber-500/20 text-amber-500 border border-amber-500/40 rounded-full px-2 py-0.5">
+                    <span className="shrink-0 text-[9px] uppercase tracking-wider bg-amber-500/20 text-amber-500 border border-amber-500/40 rounded-full px-2 py-0.5">
                       Admin
+                    </span>
+                  )}
+                  {u.role === 'coach' && (
+                    <span className="shrink-0 text-[9px] uppercase tracking-wider bg-violet-500/20 text-violet-400 border border-violet-500/40 rounded-full px-2 py-0.5">
+                      Coach
                     </span>
                   )}
                 </div>
                 <div className="text-xs text-slate-500">@{u.username}</div>
               </div>
               {canManage && u.role !== 'admin' && (
-                <button
-                  onClick={() => {
-                    setResetFor(resetFor === u.id ? null : u.id);
-                    setResetPw('');
-                  }}
-                  className="text-slate-500 hover:text-amber-500 p-2"
-                  aria-label="Reset password"
-                >
-                  <KeyRound size={15} />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={async () => {
+                      const next = u.role === 'coach' ? 'alumnus' : 'coach';
+                      try {
+                        await api.post(`/auth/admin/users/${u.id}/role`, { role: next });
+                        await load();
+                      } catch { /* surface via next poll */ }
+                    }}
+                    className={`text-[9px] font-black uppercase tracking-wider rounded-full px-2.5 py-1.5 border transition ${
+                      u.role === 'coach'
+                        ? 'border-slate-600 text-slate-400 hover:text-red-400 hover:border-red-500/40'
+                        : 'border-violet-500/40 text-violet-400 hover:bg-violet-500/10'
+                    }`}
+                    aria-label={u.role === 'coach' ? 'Revoke coach role' : 'Grant coach role'}
+                  >
+                    {u.role === 'coach' ? 'Revoke coach' : 'Make coach'}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setResetFor(resetFor === u.id ? null : u.id);
+                      setResetPw('');
+                    }}
+                    className="text-slate-500 hover:text-amber-500 p-2"
+                    aria-label={`Reset password for ${u.display_name}`}
+                  >
+                    <KeyRound size={15} />
+                  </button>
+                </div>
               )}
             </div>
           ))}

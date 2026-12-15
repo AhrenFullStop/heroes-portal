@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Send, CheckCircle2, Mic, Flame, RotateCcw, ChevronDown } from 'lucide-react';
 import { api } from '../api';
+import { buzz } from '../panels/shared';
 import { PANEL_REGISTRY, type PanelId } from '../panels';
 import type { ChatMessage, StreakInfo } from '../../../shared/types';
 
@@ -338,18 +339,25 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
         )}
         {actionLabels.length > 0 && !busy && (
           <div className="space-y-1.5 pt-1">
-            {actionLabels.map((label, i) => (
-              <motion.div
-                key={i}
-                initial={{ opacity: 0, x: -8 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: i * 0.08 }}
-                className="flex items-center gap-2 text-emerald-400 text-xs bg-emerald-950/30 border border-emerald-900/40 rounded-full px-3 py-1.5 w-fit"
-              >
-                <CheckCircle2 size={13} />
-                {label}
-              </motion.div>
-            ))}
+            {actionLabels.map((label, i) => {
+              // Goal-shaped actions become shortcuts to the My Goals panel.
+              const goalish = /goal|savings goal|commitment/i.test(label);
+              return (
+                <motion.button
+                  key={i}
+                  type="button"
+                  initial={{ opacity: 0, x: -8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: i * 0.08 }}
+                  onClick={goalish ? () => { buzz(); onOpenPanel('path'); } : undefined}
+                  className={`flex items-center gap-2 text-emerald-400 text-xs bg-emerald-950/30 border border-emerald-900/40 rounded-full px-3 py-1.5 w-fit ${goalish ? 'cursor-pointer hover:border-emerald-500/60 active:scale-95 transition' : ''}`}
+                >
+                  <CheckCircle2 size={13} />
+                  {label}
+                  {goalish && <span className="text-[9px] font-black uppercase tracking-wider text-emerald-500/70">view</span>}
+                </motion.button>
+              );
+            })}
           </div>
         )}
         <div ref={bottomRef} />

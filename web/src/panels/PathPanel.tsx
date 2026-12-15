@@ -95,6 +95,7 @@ interface GoalCardProps {
   onGoalStatus: (goalId: number, status: 'active' | 'done') => void;
   onRenamed: (goalId: number, title: string) => void;
   onDeadlineChanged: (goalId: number, deadline: string | null) => void;
+  onCadenceChanged: (goalId: number, days: number | null, nextAt: string | null) => void;
   onStepAdded: (goalId: number, step: GoalStep) => void;
   onDeleted: (goalId: number) => void;
   onError: (message: string) => void;
@@ -106,6 +107,7 @@ function GoalCard({
   onGoalStatus,
   onRenamed,
   onDeadlineChanged,
+  onCadenceChanged,
   onStepAdded,
   onDeleted,
   onError,
@@ -118,6 +120,7 @@ function GoalCard({
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const [deadlineValue, setDeadlineValue] = useState('');
+  const [cadenceValue, setCadenceValue] = useState<number | null>(goal.checkin_days ?? null);
   const [addingStep, setAddingStep] = useState(false);
   const [stepValue, setStepValue] = useState('');
   const [armed, setArmed] = useState(false);
@@ -163,10 +166,12 @@ function GoalCard({
       const body: Record<string, unknown> = {};
       if (title && title !== goal.title) body.title = title;
       if (deadline !== (goal.deadline ?? null)) body.deadline = deadline;
-      const r = await patch<{ goal: { id: number; title: string; deadline?: string | null } }>(`/path/goals/${goal.id}`, body);
+      if (cadenceValue !== (goal.checkin_days ?? null)) body.cadence_days = cadenceValue;
+      const r = await patch<{ goal: { id: number; title: string; deadline?: string | null; checkin_days?: number | null; next_checkin_at?: string | null } }>(`/path/goals/${goal.id}`, body);
       buzz(10);
       onRenamed(goal.id, r.goal.title);
       onDeadlineChanged(goal.id, deadline);
+      onCadenceChanged(goal.id, cadenceValue, r.goal.next_checkin_at ?? null);
       setRenaming(false);
     } catch {
       onError('Could not save the goal. Try again.');
@@ -263,16 +268,37 @@ function GoalCard({
                   aria-label="Goal title"
                   className={field}
                 />
-                <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Target date
-                  <input
-                    type="date"
-                    value={deadlineValue}
-                    onChange={(e) => setDeadlineValue(e.target.value)}
-                    aria-label="Goal target date"
-                    className="h-8 rounded-lg border border-slate-200 px-2 text-sm font-normal normal-case tracking-normal text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                  />
-                </label>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Target date
+                    <input
+                      type="date"
+                      value={deadlineValue}
+                      onChange={(e) => setDeadlineValue(e.target.value)}
+                      aria-label="Goal target date"
+                      className="h-8 rounded-lg border border-slate-200 px-2 text-sm font-normal normal-case tracking-normal text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Bra Hero checks in
+                    <select
+                      value={cadenceValue ?? ''}
+                      onChange={(e) => setCadenceValue(e.target.value === '' ? null : Number(e.target.value))}
+                      aria-label="Check-in cadence"
+                      className="h-8 rounded-lg border border-slate-200 px-1.5 text-sm font-normal normal-case tracking-normal text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    >
+                      <option value="">Off</option>
+                      <option value={1}>Daily</option>
+                      <option value={3}>Every 3 days</option>
+                      <option value={7}>Weekly</option>
+                      <option value={14}>Every 2 weeks</option>
+                      <option value={30}>Monthly</option>
+                      {cadenceValue != null && ![1,3,7,14,30].includes(cadenceValue) && (
+                        <option value={cadenceValue}>Every {cadenceValue} days</option>
+                      )}
+                    </select>
+                  </label>
+                </div>
               </div>
               <button
                 type="submit"
@@ -297,6 +323,12 @@ function GoalCard({
               {goal.deadline && (
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mt-0.5">
                   by {new Date(goal.deadline + 'T00:00:00').toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' })}
+                </p>
+              )}
+              {goal.checkin_days != null && goal.next_checkin_at && (
+                <p className="text-[10px] text-slate-400 mt-0.5">
+                  Bra Hero checks in every {goal.checkin_days === 1 ? 'day' : `${goal.checkin_days} days`} · next{' '}
+                  {new Date(goal.next_checkin_at).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' })}
                 </p>
               )}
             </div>
@@ -727,6 +759,9 @@ export default function PathPanel({ onDismiss }: { onDismiss?: () => void }) {
                 onDeadlineChanged={(id, d) =>
                   setGoals((gs) => gs.map((x) => (x.id === id ? { ...x, deadline: d } : x)))
                 }
+                onCadenceChanged={(id, days, nextAt) =>
+                  setGoals((gs) => gs.map((x) => (x.id === id ? { ...x, checkin_days: days, next_checkin_at: nextAt } : x)))
+                }
                 onStepAdded={(id, step) =>
                   setGoals((gs) =>
                     gs.map((x) => (x.id === id ? { ...x, steps: [...x.steps, step] } : x))
@@ -787,6 +822,9 @@ export default function PathPanel({ onDismiss }: { onDismiss?: () => void }) {
                         }
                         onDeadlineChanged={(id, d) =>
                           setGoals((gs) => gs.map((x) => (x.id === id ? { ...x, deadline: d } : x)))
+                        }
+                        onCadenceChanged={(id, days, nextAt) =>
+                          setGoals((gs) => gs.map((x) => (x.id === id ? { ...x, checkin_days: days, next_checkin_at: nextAt } : x)))
                         }
                         onStepAdded={(id, step) =>
                           setGoals((gs) =>

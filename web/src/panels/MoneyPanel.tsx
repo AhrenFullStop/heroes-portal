@@ -679,6 +679,15 @@ export default function MoneyPanel({ onDismiss }: { onDismiss?: () => void }) {
             </div>
           )}
 
+          {/* Compound growth suggestion: always visible for a month with money left */}
+          {(() => {
+            if (!latest) return null;
+            const leftover = Number(latest.income) - spentOf(latest);
+            if (leftover <= 0) return null;
+            const monthly = suggestMonthlySave(leftover);
+            return <CompoundSuggestion monthly={monthly} points={compoundSeries(monthly)} />;
+          })()}
+
           {/* Log this month — collapsed behind a toggle */}
           <div className="bg-white rounded-2xl text-slate-950 shadow-lg shadow-black/20 overflow-hidden">
             <button

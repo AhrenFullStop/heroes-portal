@@ -108,6 +108,31 @@ authRouter.post('/admin/users', requireAuth, requireAdmin, async (req: Request, 
   }
 });
 
+// Grant or revoke the coach role on an account (admin). Admins themselves are
+// untouchable here: demoting the last admin would lock the org out.
+authRouter.post('/admin/users/:id/role', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const role = (req.body?.role ?? '').toString();
+    if (!['alumnus', 'coach'].includes(role)) {
+      res.status(400).json({ error: 'role must be alumnus or coach' });
+      return;
+    }
+    const id = Number(req.params.id);
+    const target = await pool.query('SELECT id, role FROM users WHERE id = $1', [id]);
+    if (target.rows.length === 0) { res.status(404).json({ error: 'User not found' }); return; }
+    if (target.rows[0].role === 'admin') { res.status(400).json({ error: 'Admin accounts cannot change role here' }); return; }
+    const r = await pool.query(
+      'UPDATE users SET role = $1 WHERE id = $2 RETURNING id, username, display_name, role',
+      [role, id]
+    );
+    res.json({ user: r.rows[0] });
+  } catch (err: any) {
+    if (err?.code === '23514') { res.status(400).json({ error: 'Role not permitted' }); return; }
+    console.error('[admin/users/role]', err);
+    res.status(500).json({ error: 'Role change failed' });
+  }
+});
+
 authRouter.post('/admin/users/:id/reset-password', requireAuth, requireAdmin, async (req: Request, res: Response) => {
   const id = Number(req.params.id);
   const password = (req.body?.password ?? '').toString();

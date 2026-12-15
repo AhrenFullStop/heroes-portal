@@ -62,7 +62,9 @@ moneyRouter.post('/', async (req: Request, res: Response, next: NextFunction) =>
 function defaultSummary(income: number, totalExpenses: number, left: number): string {
   if (left < 0) return `You are R${Math.abs(left).toFixed(0)} short this month. That gap is where plans break. Let's look at what can move.`;
   if (left === 0) return `Every rand is spoken for. Tight, but if you planned it, that's discipline.`;
-  return `You have R${left.toFixed(0)} left after expenses. Even a small slice of that saved beats nothing.`;
+  const suggestion = Math.max(50, Math.round(left * 0.1 / 10) * 10);
+  const fv = suggestion * ((Math.pow(1 + 0.06 / 12, 120) - 1) / (0.06 / 12));
+  return `You have R${left.toFixed(0)} left after expenses. Put away R${suggestion} of that every month and in 10 years it could be around R${Math.round(fv).toLocaleString('en-ZA')}. That is the quiet power of compound growth.`;
 }
 
 async function moneyFeedback(key: string, income: number, expenses: Record<string, number>, left: number): Promise<string> {

@@ -97,16 +97,64 @@ pathRouter.patch('/goals/:id', async (req: Request, res: Response, next: NextFun
         deadline = raw;
       }
     }
-    if (!title && !hasDeadline) { res.status(400).json({ error: 'nothing to update' }); return; }
+    const hasCadence = Object.prototype.hasOwnProperty.call(req.body ?? {}, 'cadence_days');
+    let cadenceDays: number | null = null;
+    if (hasCadence && req.body?.cadence_days !== null && req.body?.cadence_days !== undefined) {
+      const n = Number(req.body.cadence_days);
+      if (!Number.isFinite(n) || n < 1 || n > 365) { res.status(400).json({ error: 'cadence_days must be 1-365 or null' }); return; }
+      cadenceDays = Math.round(n);
+    }
+    if (!title && !hasDeadline && !hasCadence) { res.status(400).json({ error: 'nothing to update' }); return; }
     const sets: string[] = [];
     const vals: unknown[] = [];
     if (title) { sets.push(`title = $${vals.length + 1}`); vals.push(title); }
     if (hasDeadline) { sets.push(`deadline = $${vals.length + 1}`); vals.push(deadline); }
+    if (hasCadence) {
+      if (cadenceDays === null) {
+        sets.push('checkin_days = NULL'); sets.push('next_checkin_at = NULL');
+      } else {
+        sets.push(`checkin_days = $${vals.length + 1}::integer`); vals.push(cadenceDays);
+        sets.push(`next_checkin_at = now() + ($${vals.length}::integer * interval '1 day')`);
+      }
+    }
     vals.push(Number(req.params.id)); const idIdx = vals.length;
     vals.push(req.user!.id); const userIdx = vals.length;
     const r = await pool.query(
-      `UPDATE goals SET ${sets.join(', ')} WHERE id = $${idIdx} AND user_id = $${userIdx} AND status = 'active' RETURNING id, title, deadline::text`,
+      `UPDATE goals SET ${sets.join(', ')} WHERE id = $${idIdx} AND user_id = $${userIdx} AND status = 'active' RETURNING id, title, deadline::text, checkin_days, next_checkin_at::text`,
       vals
+    );
+    if (r.rows.length === 0) { res.status(404).json({ error: 'Goal not found' }); return; }
+    res.json({ goal: r.rows[0] });
+  } catch (err) { next(err); }
+});
+
+// Set or clear the check-in cadence for a goal (member-controlled; the AI default
+// can be overridden any time).
+pathRouter.patch('/goals/:id/cadence', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const days = req.body?.days;
+    if (days !== null && days !== undefined) {
+      const n = Number(days);
+      if (!Number.isFinite(n) || n < 1 || n > 365) {
+        res.status(400).json({ error: 'days must be 1-365 or null to clear' });
+        return;
+      }
+      const r = await pool.query(
+        `UPDATE goals SET checkin_days = $1::integer, next_checkin_at = now() + ($1::integer * interval '1 day')
+         WHERE id = $2::integer AND user_id = $3::integer AND status = 'active'
+         RETURNING id, checkin_days, next_checkin_at::text`,
+        [Math.round(n), Number(req.params.id), req.user!.id]
+      );
+      if (r.rows.length === 0) { res.status(404).json({ error: 'Goal not found' }); return; }
+      res.json({ goal: r.rows[0] });
+      return;
+    }
+    // clear: no more reminders
+    const r = await pool.query(
+      `UPDATE goals SET checkin_days = NULL, next_checkin_at = NULL
+       WHERE id = $1::integer AND user_id = $2::integer AND status = 'active'
+       RETURNING id`,
+      [Number(req.params.id), req.user!.id]
     );
     if (r.rows.length === 0) { res.status(404).json({ error: 'Goal not found' }); return; }
     res.json({ goal: r.rows[0] });
