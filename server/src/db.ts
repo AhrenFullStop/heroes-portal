@@ -118,10 +118,29 @@ export function initSchema(): Promise<void> {
         WHERE ai_summary LIKE '%Even a small slice of that saved beats nothing.%'
       `);
       // Move G3: exercise catalogue
+      await pool.query(`CREATE TABLE IF NOT EXISTS exercises (
+        id serial PRIMARY KEY,
+        name text NOT NULL,
+        emoji text NOT NULL DEFAULT '💪',
+        how_to text NOT NULL DEFAULT '',
+        equipment text NOT NULL DEFAULT 'none' CHECK (equipment IN ('none','basic','gym')),
+        target text,
+        created_by integer REFERENCES users(id) ON DELETE SET NULL,
+        is_custom boolean NOT NULL DEFAULT false
+      )`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_exercises_equipment ON exercises(equipment)`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS exercise_logs (
+        id serial PRIMARY KEY,
+        user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        exercise_id integer REFERENCES exercises(id) ON DELETE SET NULL,
+        workout_log_id integer REFERENCES workout_logs(id) ON DELETE CASCADE,
+        sets integer,
+        reps integer,
+        weight_kg numeric,
+        logged_on date NOT NULL DEFAULT CURRENT_DATE
+      )`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_exercise_logs_user ON exercise_logs(user_id, logged_on)`);
-      await pool.query(`move_type_id/workout_id stay for legacy items)
-ALTER TABLE workout_program_items ADD COLUMN IF NOT EXISTS exercise_id integer REFERENCES exercises(id) ON DELETE SET NULL`);
+      await pool.query(`ALTER TABLE workout_program_items ADD COLUMN IF NOT EXISTS exercise_id integer REFERENCES exercises(id) ON DELETE SET NULL`);
 // Legacy coach_messages is retired: escalations now create coach_cases rows and
       // coach conversations happen over direct_messages. Keep the old table for one
       // release so a rollback can still read history, then drop it in a later cut.
