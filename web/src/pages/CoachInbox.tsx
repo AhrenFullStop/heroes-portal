@@ -1,106 +1,319 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Send, LifeBuoy } from 'lucide-react';
+import { LifeBuoy, ClipboardList, UserCheck, RefreshCw, Send, X } from 'lucide-react';
 import { api } from '../api';
-import type { CoachMessage, CoachThread } from '../../../shared/types';
+import type { CoachCase } from '../../../shared/types';
 
-// Admin-side coach inbox: threads from all alumni, reply inline.
-export function CoachInbox() {
-  const [threads, setThreads] = useState<CoachThread[]>([]);
-  const [activeId, setActiveId] = useState<number | null>(null);
-  const [reply, setReply] = useState('');
-  const [busy, setBusy] = useState(false);
+// Coach case desk: open escalations to claim + my claimed cases with the DM
+// thread, report filing, and close. Conversations ride direct_messages
+// (member <-> assigned coach), so "Open chat" jumps into the DM thread.
+// Admins see the same desk plus reallocation controls.
 
-  async function load() {
-    try {
-      const res = await api.get<{ threads: CoachThread[] }>('/coach/inbox');
-      setThreads(res.threads ?? []);
-    } catch {
-      setThreads([]);
-    }
+type CaseView = CoachCase & { member_name?: string; username?: string };
+
+const SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
+
+function severityColor(s?: string | null): string {
+  switch (s) {
+    case 'critical': return 'bg-red-500/15 text-red-400 border-red-500/40';
+    case 'high': return 'bg-orange-500/15 text-orange-400 border-orange-500/40';
+    case 'medium': return 'bg-amber-500/15 text-amber-400 border-amber-500/40';
+    case 'low': return 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40';
+    default: return 'bg-slate-700/30 text-slate-400 border-slate-600/40';
   }
-  useEffect(() => { load().catch(() => {}); }, []);
+}
 
-  async function send(userId: number) {
-    const content = reply.trim();
-    if (!content || busy) return;
-    setBusy(true);
+export function CoachDesk({ isAdmin }: { isAdmin: boolean }) {
+  const [open, setOpen] = useState<CaseView[]>([]);
+  const [mine, setMine] = useState<CaseView[]>([]);
+  const [all, setAll] = useState<CaseView[]>([]);
+  const [coaches, setCoaches] = useState<{ id: number; display_name: string }[]>([]);
+  const [showAll, setShowAll] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [err, setErr] = useState(false);
+  const [active, setActive] = useState<number | null>(null);
+
+  const load = useCallback(async () => {
     try {
-      await api.post('/coach/reply', { user_id: userId, content });
-      setReply('');
-      await load();
+      const res = await api.get<{ open: CaseView[]; mine: CaseView[] }>('/coach/cases');
+      setOpen(res.open ?? []);
+      setMine(res.mine ?? []);
+      if (isAdmin) {
+        const [a, c] = await Promise.all([
+          api.get<{ cases: CaseView[] }>('/coach/cases/all'),
+          api.get<{ coaches: { id: number; display_name: string }[] }>('/coach/coaches'),
+        ]);
+        setAll(a.cases ?? []);
+        setCoaches(c.coaches ?? []);
+      }
+      setErr(false);
     } catch {
-      // keep the draft on failure
+      setErr(true);
     } finally {
-      setBusy(false);
+      setLoaded(true);
     }
+  }, [isAdmin]);
+
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 15000); // desk stays fresh; polls are cheap
+    return () => clearInterval(t);
+  }, [load]);
+
+  async function claim(id: number) {
+    try {
+      await api.post(`/coach/cases/${id}/claim`, {});
+      await load();
+      setActive(id);
+    } catch { /* already claimed -> next poll reflects it */ }
   }
 
-  if (threads.length === 0) {
-    return (
-      <div className="rounded-2xl border border-slate-800/60 bg-slate-900/40 p-6 text-center">
-        <LifeBuoy className="mx-auto mb-2 text-slate-600" size={22} />
-        <p className="text-sm text-slate-500">No coach messages from the members yet.</p>
-      </div>
-    );
+  async function close(id: number) {
+    try {
+      await api.post(`/coach/cases/${id}/close`, {});
+      await load();
+    } catch { /* noop */ }
   }
+
+  async function reallocate(id: number, coachId: number | null) {
+    try {
+      await api.patch(`/coach/cases/${id}/assign`, { coach_id: coachId });
+      await load();
+    } catch { /* noop */ }
+  }
+
+  if (!loaded) {
+    return <div className="rounded-2xl border border-slate-800/60 bg-slate-900/40 p-6 text-sm text-slate-500">Loading the desk…</div>;
+  }
+  if (err) {
+    return <div className="rounded-2xl border border-slate-800/60 bg-slate-900/40 p-6 text-sm text-slate-500">Could not load cases. Try again.</div>;
+  }
+
+  const empty = open.length === 0 && mine.length === 0 && (!showAll || all.length === 0);
 
   return (
     <div className="space-y-3">
-      {threads.map((t) => {
-        const active = activeId === t.user_id;
-        return (
-          <div key={t.user_id} className="rounded-2xl border border-slate-800/60 bg-slate-900/40 overflow-hidden">
+      <div className="flex items-center justify-between">
+        <h3 className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">
+          Open escalations ({open.length})
+        </h3>
+        <button onClick={load} className="p-2 rounded-lg text-slate-500 hover:text-amber-400" aria-label="Refresh">
+          <RefreshCw size={14} />
+        </button>
+      </div>
+
+      {empty && (
+        <div className="rounded-2xl border border-slate-800/60 bg-slate-900/40 p-6 text-center">
+          <LifeBuoy className="mx-auto mb-2 text-slate-600" size={22} />
+          <p className="text-sm text-slate-500">Nothing on the desk. Escalations land here.</p>
+        </div>
+      )}
+
+      {open.map((c) => <CaseRow key={`o${c.id}`} c={c} mode="open" onClaim={claim} />)}
+      {mine.map((c) => (
+        <CaseRow
+          key={`m${c.id}`}
+          c={c}
+          mode={c.status === 'closed' ? 'closed' : 'mine'}
+          active={active === c.id}
+          onToggle={() => setActive(active === c.id ? null : c.id)}
+          onClose={close}
+          isAdmin={isAdmin}
+          coaches={coaches}
+          onReallocate={reallocate}
+        />
+      ))}
+
+      {isAdmin && (
+        <div className="pt-2">
+          <button
+            onClick={() => setShowAll(!showAll)}
+            className="text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-amber-400 flex items-center gap-1.5"
+          >
+            <ClipboardList size={12} />
+            {showAll ? 'Hide full case log' : `Full case log (${all.length}) - admin`}
+          </button>
+          {showAll && all.map((c) => (
+            <CaseRow
+              key={`a${c.id}`}
+              c={c}
+              mode="log"
+              isAdmin
+              coaches={coaches}
+              onReallocate={reallocate}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CaseRow({
+  c, mode, active, onToggle, onClaim, onClose, isAdmin, coaches, onReallocate,
+}: {
+  c: CaseView;
+  mode: 'open' | 'mine' | 'closed' | 'log';
+  active?: boolean;
+  onToggle?: () => void;
+  onClaim?: (id: number) => void;
+  onClose?: (id: number) => void;
+  isAdmin?: boolean;
+  coaches?: { id: number; display_name: string }[];
+  onReallocate?: (id: number, coachId: number | null) => void;
+}) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      className={`rounded-2xl border overflow-hidden ${mode === 'open' ? 'border-amber-500/40 bg-amber-500/5' : 'border-slate-800/60 bg-slate-900/40'}`}
+    >
+      <div className="flex items-center gap-3 px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-bold text-slate-100 truncate">
+              {c.member_name ?? `Member #${c.user_id}`}
+            </span>
+            <span className={`shrink-0 text-[10px] font-black uppercase tracking-wider rounded-full px-2 py-0.5 border ${severityColor(c.severity)}`}>
+              {c.severity ?? 'unrated'}
+            </span>
+          </div>
+          <p className="text-xs text-slate-500 truncate mt-0.5">{c.notes ?? 'No notes yet.'}</p>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {mode === 'open' && onClaim && (
             <button
-              onClick={() => setActiveId(active ? null : t.user_id)}
-              className="w-full flex items-center justify-between px-4 py-3 text-left min-h-[44px]"
+              onClick={() => onClaim(c.id)}
+              className="flex items-center gap-1.5 bg-amber-500 text-slate-950 font-black text-xs rounded-xl px-3 py-2 hover:bg-amber-400 active:scale-95 transition"
             >
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-amber-500 flex items-center justify-center text-slate-950 font-black text-sm">
-                  {t.display_name.charAt(0).toUpperCase()}
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-slate-100">{t.display_name}</div>
-                  <div className="text-[10px] uppercase tracking-widest text-slate-500">@{t.username}</div>
-                </div>
-              </div>
-              {t.unresolved > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 text-[10px] font-bold uppercase tracking-wider">
-                  {t.unresolved} open
-                </span>
-              )}
+              <UserCheck size={13} /> Claim
             </button>
-            {active && (
-              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="px-4 pb-4 space-y-2.5">
-                {t.messages.map((m) => (
-                  <div key={m.id} className={`max-w-[85%] rounded-xl px-3 py-2 text-sm ${
-                    m.direction === 'from_coach'
-                      ? 'ml-auto bg-amber-500/15 text-amber-100 border border-amber-500/30'
-                      : 'bg-slate-800/70 text-slate-200'
-                  }`}>
-                    {m.content}
-                  </div>
-                ))}
-                <form onSubmit={(e) => { e.preventDefault(); send(t.user_id); }} className="flex gap-2 pt-1">
-                  <input
-                    value={reply}
-                    onChange={(e) => setReply(e.target.value)}
-                    placeholder="Reply as coach..."
-                    className="flex-1 min-h-[44px] rounded-xl bg-slate-800/70 border border-slate-700/60 px-3 text-sm text-slate-100 placeholder:text-slate-500 outline-none focus:border-amber-500/60"
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy || !reply.trim()}
-                    className="min-h-[44px] px-4 rounded-xl bg-amber-500 text-slate-950 font-bold disabled:opacity-40 flex items-center"
-                  >
-                    <Send size={15} />
-                  </button>
-                </form>
-              </motion.div>
+          )}
+          {(mode === 'mine' || mode === 'closed' || mode === 'log') && onToggle && (
+            <button onClick={onToggle} className="text-xs font-bold text-slate-400 hover:text-amber-400 px-2 py-2">
+              {active ? 'Hide' : 'Open'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {active && (mode === 'mine' || mode === 'closed' || mode === 'log') && (
+        <CaseDetail c={c} mode={mode} onClose={onClose} isAdmin={isAdmin} coaches={coaches} onReallocate={onReallocate} />
+      )}
+    </motion.div>
+  );
+}
+
+function CaseDetail({
+  c, mode, onClose, isAdmin, coaches, onReallocate,
+}: {
+  c: CaseView;
+  mode: 'mine' | 'closed' | 'log';
+  onClose?: (id: number) => void;
+  isAdmin?: boolean;
+  coaches?: { id: number; display_name: string }[];
+  onReallocate?: (id: number, coachId: number | null) => void;
+}) {
+  const [severity, setSeverity] = useState<string>(c.severity ?? 'medium');
+  const [mood, setMood] = useState(c.mood ?? '');
+  const [notes, setNotes] = useState(c.notes ?? '');
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function save() {
+    if (saving) return;
+    setSaving(true);
+    setMsg(null);
+    try {
+      await api.post(`/coach/cases/${c.id}/report`, { severity, mood, notes });
+      setMsg('Report saved - admins can see it now.');
+    } catch {
+      setMsg('Could not save the report.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="border-t border-slate-800/60 px-4 py-3 space-y-3">
+      <div className="grid grid-cols-2 gap-3 text-xs text-slate-500">
+        <div>Member: <span className="text-slate-300">@{c.username ?? c.user_id}</span></div>
+        <div>Coach: <span className="text-slate-300">{c.coach_name ?? 'unassigned'}</span></div>
+        <div>Opened: <span className="text-slate-300">{new Date(c.created_at).toLocaleDateString('en-ZA')}</span></div>
+        <div>Status: <span className="text-slate-300">{c.status}</span></div>
+      </div>
+
+      {/* Conversation happens in the DM thread with the member */}
+      <a
+        href={`/?dm=${c.user_id}`}
+        className="flex items-center gap-1.5 text-xs font-bold text-amber-400 hover:text-amber-300"
+      >
+        <Send size={12} /> Open chat with {c.member_name ?? 'member'}
+      </a>
+
+      {mode === 'mine' && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Severity</span>
+            {SEVERITIES.map((s) => (
+              <button
+                key={s}
+                onClick={() => setSeverity(s)}
+                className={`text-[10px] font-black uppercase rounded-full px-2.5 py-1 border transition ${
+                  severity === s ? severityColor(s) : 'border-slate-700 text-slate-500'
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+          <input
+            value={mood}
+            onChange={(e) => setMood(e.target.value)}
+            placeholder="Mood read (anxious, hopeful, low…)"
+            className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-amber-500"
+          />
+          <textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            rows={3}
+            placeholder="Case notes for the admin log…"
+            className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm resize-none focus:outline-none focus:border-amber-500"
+          />
+          <div className="flex items-center gap-2">
+            <button
+              onClick={save}
+              disabled={saving}
+              className="bg-amber-500 text-slate-950 font-black text-xs rounded-xl px-4 py-2 hover:bg-amber-400 disabled:opacity-40"
+            >
+              Save report
+            </button>
+            {onClose && (
+              <button
+                onClick={() => onClose(c.id)}
+                className="flex items-center gap-1.5 text-xs font-bold text-slate-400 hover:text-red-400 border border-slate-700 rounded-xl px-3 py-2"
+              >
+                <X size={12} /> Close case
+              </button>
             )}
           </div>
-        );
-      })}
+          {msg && <p className="text-xs text-slate-500">{msg}</p>}
+        </div>
+      )}
+
+      {isAdmin && coaches && onReallocate && mode !== 'mine' && (
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Reallocate</span>
+          <select
+            value={c.coach_id ?? ''}
+            onChange={(e) => onReallocate(c.id, e.target.value ? Number(e.target.value) : null)}
+            className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs"
+          >
+            <option value="">Unassigned</option>
+            {coaches.map((co) => <option key={co.id} value={co.id}>{co.display_name}</option>)}
+          </select>
+        </div>
+      )}
     </div>
   );
 }

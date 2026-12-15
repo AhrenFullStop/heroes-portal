@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS users (
   username text UNIQUE NOT NULL,
   password_hash text NOT NULL,
   display_name text NOT NULL,
-  role text NOT NULL DEFAULT 'alumnus' CHECK (role IN ('admin','alumnus')),
+  role text NOT NULL DEFAULT 'alumnus' CHECK (role IN ('admin','coach','alumnus')),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -87,14 +87,19 @@ CREATE TABLE IF NOT EXISTS circle_comments (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS coach_messages (
+CREATE TABLE IF NOT EXISTS coach_cases (
   id serial PRIMARY KEY,
   user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  direction text NOT NULL CHECK (direction IN ('to_coach','from_coach')),
-  content text NOT NULL,
+  coach_id integer REFERENCES users(id) ON DELETE SET NULL,
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','claimed','closed')),
+  severity text CHECK (severity IN ('low','medium','high','critical')),
+  mood text,
+  notes text,
   created_at timestamptz NOT NULL DEFAULT now(),
-  resolved boolean NOT NULL DEFAULT false
+  claimed_at timestamptz,
+  closed_at timestamptz
 );
+CREATE INDEX IF NOT EXISTS idx_coach_cases_status ON coach_cases(status);
 
 CREATE TABLE IF NOT EXISTS workouts (
   id serial PRIMARY KEY,

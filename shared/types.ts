@@ -157,6 +157,14 @@ export interface CoachThread {
   messages: CoachMessage[];
 }
 
+export interface CoachMyCase {
+  status: 'open' | 'claimed' | 'closed';
+  coach_name: string | null;
+  severity: string | null;
+  mood: string | null;
+  notes: string | null;
+}
+
 export interface Workout {
   id: number;
   title: string;
@@ -209,7 +217,7 @@ export interface MemberOverview {
   risk_flag: 'none' | 'low_engagement' | 'mood_decline' | 'coach_open';
   active_goals: number;
   steps_done_7d: number;
-  open_coach_messages: number;
+  open_coach_cases: number;
   last_active_date: string | null;
 }
 
@@ -222,4 +230,25 @@ export interface DirectoryMember {
   user_id: number;
   display_name: string;
   username: string;
+}
+
+export interface CoachCase {
+  id: number;
+  user_id: number;
+  coach_id: number | null;
+  status: 'open' | 'claimed' | 'closed';
+  severity?: 'low' | 'medium' | 'high' | 'critical' | null;
+  mood?: string | null;
+  notes?: string | null;
+  created_at: string;
+  claimed_at?: string | null;
+  closed_at?: string | null;
+  member_name?: string;
+  username?: string;
+  coach_name?: string | null;
+}
+
+export interface CoachCaseReport {
+  member_name?: string;
+  coach_name?: string | null;
 }

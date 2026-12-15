@@ -85,12 +85,17 @@ authRouter.post('/admin/users', requireAuth, requireAdmin, async (req: Request, 
     res.status(400).json({ error: 'password too short (min 4)' });
     return;
   }
+  const role = (req.body?.role ?? 'alumnus').toString();
+  if (!['alumnus', 'coach'].includes(role)) {
+    res.status(400).json({ error: 'role must be alumnus or coach' });
+    return;
+  }
   try {
     const hash = await hashPassword(password);
     const r = await pool.query(
-      `INSERT INTO users (username, password_hash, display_name, role) VALUES ($1, $2, $3, 'alumnus')
+      `INSERT INTO users (username, password_hash, display_name, role) VALUES ($1, $2, $3, $4)
        RETURNING id, username, display_name, role, created_at::text`,
-      [username, hash, displayName]
+      [username, hash, displayName, role]
     );
     res.status(201).json({ user: r.rows[0] });
   } catch (err: any) {
@@ -348,9 +353,7 @@ authRouter.get('/admin/overview', requireAuth, requireAdmin, async (_req: Reques
     );
 
     const coachRes = await pool.query<{ n: number }>(
-      `SELECT COUNT(*)::int AS n FROM coach_messages
-       WHERE user_id = $1 AND direction = 'to_coach' AND resolved = false`,
-      [u.id]
+      `SELECT COUNT(*)::int AS n FROM coach_cases WHERE status = 'open'`
     );
 
     const lastActiveRes = await pool.query<{ d: string | null }>(
@@ -358,12 +361,12 @@ authRouter.get('/admin/overview', requireAuth, requireAdmin, async (_req: Reques
       [u.id]
     );
 
-    const open_coach_messages = coachRes.rows[0]?.n ?? 0;
+    const open_coach_cases = coachRes.rows[0]?.n ?? 0;
     const last_checkin = lastCheckinRes.rows[0]?.d ?? null;
     const last_active = lastActiveRes.rows[0]?.d ?? null;
 
     let risk_flag: MemberOverview['risk_flag'] = 'none';
-    if (open_coach_messages > 0) {
+    if (open_coach_cases > 0) {
       risk_flag = 'coach_open';
     } else if (moodDecline(mood_trend)) {
       risk_flag = 'mood_decline';
@@ -384,7 +387,7 @@ authRouter.get('/admin/overview', requireAuth, requireAdmin, async (_req: Reques
       risk_flag,
       active_goals: goalsRes.rows[0]?.n ?? 0,
       steps_done_7d: stepsRes.rows[0]?.n ?? 0,
-      open_coach_messages,
+      open_coach_cases,
       last_active_date: last_active,
     });
   }

@@ -46,6 +46,22 @@ export function initSchema(): Promise<void> {
       // Coach tier (meeting decision): widen the users.role check to admit 'coach'.
       await pool.query(`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check`);
       await pool.query(`ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin','coach','alumnus'))`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS coach_cases (
+        id serial PRIMARY KEY,
+        user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        coach_id integer REFERENCES users(id) ON DELETE SET NULL,
+        status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','claimed','closed')),
+        severity text CHECK (severity IN ('low','medium','high','critical')),
+        mood text,
+        notes text,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        claimed_at timestamptz,
+        closed_at timestamptz
+      )`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS idx_coach_cases_status ON coach_cases(status)`);
+      // Legacy coach_messages is retired: escalations now create coach_cases rows and
+      // coach conversations happen over direct_messages. Keep the old table for one
+      // release so a rollback can still read history, then drop it in a later cut.
     })();
   }
   return schemaReady;

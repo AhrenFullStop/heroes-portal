@@ -203,7 +203,7 @@ async function applyActions(userId: number, actions: ChatAction[]): Promise<Acti
         }
         case 'escalate_coach': {
           await pool.query(
-            `INSERT INTO coach_messages (user_id, direction, content) VALUES ($1, 'to_coach', $2)`,
+            `INSERT INTO coach_cases (user_id, status, notes) VALUES ($1, 'open', $2)`,
             [userId, `Escalated from chat: ${a.reason ?? 'requested a coach'}`]
           );
           outcomes.push({ label: 'Coach notified - open the Coach tab' });

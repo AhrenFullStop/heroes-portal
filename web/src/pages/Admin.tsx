@@ -11,13 +11,12 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  Send,
   UserPlus,
   Users,
 } from 'lucide-react';
 import { api } from '../api';
 import { buzz } from '../panels/shared';
-import { CoachInbox } from './CoachInbox';
+import { CoachDesk } from './CoachInbox';
 import type {
   AdminOverviewResponse,
   AdminUser,
@@ -85,29 +84,7 @@ function Sparkline({ trend }: { trend: MemberOverview['mood_trend'] }) {
 
 function MemberCard({ member }: { member: MemberOverview }) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const risk = RISK_BADGES[member.risk_flag] ?? RISK_BADGES.none;
-
-  async function sendReply(e: React.FormEvent) {
-    e.preventDefault();
-    const content = draft.trim();
-    if (!content || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.post('/coach/reply', { user_id: member.user_id, content });
-      setDraft('');
-      setSent(true);
-      window.setTimeout(() => setSent(false), 3000);
-    } catch (err: any) {
-      setError(err?.message || 'Send failed');
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <motion.div layout className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
@@ -136,10 +113,10 @@ function MemberCard({ member }: { member: MemberOverview }) {
         <div className="mt-2.5 flex items-center justify-between gap-3">
           <Sparkline trend={member.mood_trend} />
           <div className="flex items-center gap-2 min-w-0">
-            {member.open_coach_messages > 0 && (
+            {member.open_coach_cases > 0 && (
               <span className="flex items-center gap-1 shrink-0 text-[9px] uppercase tracking-wider bg-violet-500/15 text-violet-400 border border-violet-500/40 rounded-full px-2 py-0.5">
                 <LifeBuoy size={11} />
-                {member.open_coach_messages}
+                {member.open_coach_cases}
               </span>
             )}
             <span className="text-[11px] text-slate-400 truncate">
@@ -180,30 +157,12 @@ function MemberCard({ member }: { member: MemberOverview }) {
                 )}
               </div>
 
-              <form onSubmit={sendReply} className="space-y-2">
-                <textarea
-                  value={draft}
-                  onChange={(e) => {
-                    setDraft(e.target.value);
-                    setSent(false);
-                  }}
-                  placeholder={`Message ${member.display_name} as their coach…`}
-                  rows={2}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-violet-500 placeholder:text-slate-600 resize-none"
-                />
-                {error && <div className="text-xs text-red-400">{error}</div>}
-                <div className="flex items-center gap-2">
-                  <button
-                    type="submit"
-                    disabled={busy || !draft.trim()}
-                    className="flex items-center gap-1.5 bg-violet-500 hover:bg-violet-400 disabled:opacity-40 text-white font-bold rounded-xl px-4 py-2.5 text-sm"
-                  >
-                    <Send size={13} />
-                    {busy ? 'Sending…' : 'Send'}
-                  </button>
-                  {sent && <span className="text-xs font-bold text-emerald-400">Sent</span>}
-                </div>
-              </form>
+              <div className="text-xs text-slate-500 flex items-center gap-2 bg-slate-800/50 border border-slate-700/60 rounded-xl px-3 py-2.5">
+                <LifeBuoy size={13} className="shrink-0 text-violet-400" />
+                <span>
+                  Coach replies happen in the Coach Desk below — claim, chat in the DM, and file a report there.
+                </span>
+              </div>
             </div>
           </motion.div>
         )}
@@ -452,9 +411,9 @@ function AccountsPanel() {
 
       <section>
         <h2 className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400 mb-2">
-          Coach Inbox
+          Coach Desk
         </h2>
-        <CoachInbox />
+        <CoachDesk isAdmin />
       </section>
     </div>
   );

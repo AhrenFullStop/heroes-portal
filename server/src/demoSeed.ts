@@ -78,7 +78,7 @@ export async function seedAdminDemo() {
     }
     // Coach thread for archetype 4
     if (archetype === 4) {
-      await pool.query("INSERT INTO coach_messages (user_id, direction, content, resolved) VALUES ($1,'to_coach','Can I talk to someone? Things at home are heavy right now.',false)", [uid]);
+      await pool.query("INSERT INTO coach_cases (user_id, status, notes) VALUES ($1,'open','Escalated from chat: things at home are heavy right now.')", [uid]);
     }
     // Money snapshot
     if (archetype !== 3 && i % 2 === 0) {
