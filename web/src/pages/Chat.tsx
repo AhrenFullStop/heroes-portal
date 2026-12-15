@@ -7,6 +7,7 @@ import type { ChatMessage, StreakInfo } from '../../../shared/types';
 
 interface Turn extends ChatMessage {
   pending?: boolean;
+  failed?: boolean;
 }
 
 const QUICK_ACTIONS: { label: string; action: 'checkin' | 'goal' | 'money' | 'coach' }[] = [
@@ -193,14 +194,15 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
       role: 'user',
       content: trimmed,
       created_at: new Date().toISOString(),
+      failed: false,
     };
     setMessages((m) => [...m, optimistic]);
     try {
       const res = await api.post<{ reply: string; actions: string[]; message_id?: number }>('/chat', { message: trimmed });
       setMessages((m) => [
-        ...m,
+        ...m.map((t) => (t.id === optimistic.id ? { ...t, id: res.message_id ?? t.id, failed: false } : t)),
         {
-          id: res.message_id ?? -Date.now(),
+          id: res.message_id ? -res.message_id : -(Date.now() + 1),
           role: 'assistant',
           content: res.reply,
           created_at: new Date().toISOString(),
@@ -209,15 +211,15 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
       setActionLabels(res.actions ?? []);
       refreshStreak();
     } catch (err: any) {
-      setMessages((m) => [
-        ...m,
-        {
-          id: -Date.now(),
-          role: 'assistant',
-          content: err?.status === 401 ? 'Your session expired. Refresh the page.' : 'Ai, something broke on my side. Try again.',
-          created_at: new Date().toISOString(),
-        },
-      ]);
+      if (err?.status === 401) {
+        setMessages((m) => [...m, { id: -Date.now(), role: 'assistant', content: 'Your session expired. Refresh the page.', created_at: new Date().toISOString() }]);
+      } else {
+        // Not-delivered: mark the optimistic turn failed. Server rolled back its
+        // user row, so a retry resends cleanly. No fake assistant bubbles.
+        setMessages((m) => m.map((t) => (t.id === optimistic.id ? { ...t, failed: true } : t)));
+      }
+      setInput(trimmed);
+      return;
     } finally {
       sendingRef.current = false;
       setBusy(false);
@@ -289,7 +291,11 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
             key={m.id}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            className={`flex items-start gap-2 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
+            onClick={() => {
+              const t = m as Turn;
+              if (t.failed) { setInput(t.content); send(t.content); }
+            }}
+            className={`flex items-start gap-2 ${m.role === 'user' ? 'justify-end' : 'justify-start'} ${((m as Turn).failed) ? 'cursor-pointer' : ''}`}
           >
             {m.role === 'assistant' && (
               <img src="/brand/bra-hero-256.jpg" alt="" className="h-7 w-7 rounded-full shrink-0 mt-1" />
@@ -297,11 +303,13 @@ export default function Chat({ userName, panel, onPanelDismiss, onOpenPanel }: C
             <div
               className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
                 m.role === 'user'
-                  ? 'bg-amber-500 text-slate-950 rounded-br-md font-medium'
+                  ? (m as Turn).failed
+                    ? 'bg-slate-800 text-slate-400 rounded-br-md border border-slate-600 italic'
+                    : 'bg-amber-500 text-slate-950 rounded-br-md font-medium'
                   : 'bg-slate-800 text-slate-100 rounded-bl-md'
               }`}
             >
-              {m.content}
+              {(m as Turn).failed ? 'Not delivered - tap to retry' : m.content}
             </div>
           </motion.div>
         ))}
