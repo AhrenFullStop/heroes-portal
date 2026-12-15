@@ -11,7 +11,7 @@ export async function applyInferredCadence(goalId: number, title: string, steps:
     const days = await inferCheckinCadence(title, steps, userMessage);
     if (days === null) return;
     await pool.query(
-      `UPDATE goals SET checkin_days = $1, next_checkin_at = now() + ($1 || ' days')::interval WHERE id = $2`,
+      `UPDATE goals SET checkin_days = $1::integer, next_checkin_at = now() + ($1::integer * interval '1 day') WHERE id = $2::integer`,
       [days, goalId]
     );
   } catch (err) {
