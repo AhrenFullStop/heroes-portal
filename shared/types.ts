@@ -216,3 +216,9 @@ export interface AdminOverviewResponse {
   members: MemberOverview[];
   generated_at: string;
 }
+
+export interface DirectoryMember {
+  user_id: number;
+  display_name: string;
+  username: string;
+}

@@ -158,6 +158,26 @@ circleRouter.post('/posts/:id/comments', async (req: Request, res: Response, nex
 });
 
 // ---- Direct messages ----
+circleRouter.get('/dm/search', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const me = req.user!.id;
+    const term = String(req.query.q ?? '').trim();
+    const rows = term
+      ? await q(
+          `SELECT id AS user_id, display_name, username FROM users
+           WHERE id <> $1 AND (username ILIKE $2 OR display_name ILIKE $2)
+           ORDER BY display_name LIMIT 20`,
+          [me, `%${term}%`]
+        )
+      : await q(
+          `SELECT id AS user_id, display_name, username FROM users
+           WHERE id <> $1 ORDER BY display_name LIMIT 20`,
+          [me]
+        );
+    res.json({ members: rows });
+  } catch (err) { next(err); }
+});
+
 circleRouter.get('/dm/conversations', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const me = req.user!.id;

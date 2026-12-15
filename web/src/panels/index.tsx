@@ -19,11 +19,11 @@ export const PANEL_REGISTRY: Record<
   PanelId,
   { label: string; icon: LucideIcon; component: ComponentType<PanelProps> }
 > = {
-  path: { label: 'My Path', icon: Target, component: PathPanel },
+  path: { label: 'My Goals', icon: Target, component: PathPanel },
   circle: { label: 'Circle', icon: Users, component: CirclePanel },
   money: { label: 'Money', icon: Wallet, component: MoneyPanel },
   move: { label: 'Move', icon: Dumbbell, component: MovePanel },
-  work: { label: 'Work', icon: Briefcase, component: WorkPanel },
+  work: { label: 'Opportunities', icon: Briefcase, component: WorkPanel },
   coach: { label: 'Coach', icon: LifeBuoy, component: CoachPanel },
   messages: { label: 'Messages', icon: MessageCircle, component: MessagesPanel },
 };

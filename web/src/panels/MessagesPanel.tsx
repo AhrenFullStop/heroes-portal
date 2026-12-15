@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ChevronLeft, MessageCircle, Send } from 'lucide-react';
 import { api } from '../api';
-import type { DirectMessage, DmConversation } from '../../../shared/types';
+import type { DirectMessage, DmConversation, DirectoryMember } from '../../../shared/types';
 import { buzz, PanelHeader, PanelMount, PanelState } from './shared';
 
 function relativeTime(iso: string | null): string {
@@ -39,6 +39,9 @@ function ConversationList({
   const [conversations, setConversations] = useState<DmConversation[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
+  const [term, setTerm] = useState('');
+  const [results, setResults] = useState<DirectoryMember[] | null>(null);
+  const [searching, setSearching] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -60,6 +63,22 @@ function ConversationList({
     };
   }, []);
 
+  // Directory search: debounced, so anyone on the platform is reachable even
+  // without an existing thread.
+  useEffect(() => {
+    const q = term.trim();
+    if (!q) { setResults(null); return; }
+    let alive = true;
+    setSearching(true);
+    const t = setTimeout(() => {
+      api
+        .get<{ members: DirectoryMember[] }>(`/circle/dm/search?q=${encodeURIComponent(q)}`)
+        .then((r) => { if (alive) { setResults(r.members); setSearching(false); } })
+        .catch(() => { if (alive) { setResults([]); setSearching(false); } });
+    }, 250);
+    return () => { alive = false; clearTimeout(t); };
+  }, [term]);
+
   if (!loaded) {
     return (
       <PanelState busy>Loading conversations…</PanelState>
@@ -78,7 +97,45 @@ function ConversationList({
 
   return (
     <div className="space-y-2">
-      {conversations.map((c) => (
+      <input
+        value={term}
+        onChange={(e) => setTerm(e.target.value)}
+        placeholder="Search members to message…"
+        className="w-full h-11 rounded-xl bg-white text-slate-950 placeholder:text-slate-400 text-sm px-4 shadow-lg shadow-black/20 focus:outline-none focus:ring-2 focus:ring-amber-500"
+      />
+      {searching && <PanelState busy>Searching…</PanelState>}
+      {results !== null && (
+        <div className="space-y-2">
+          {results.length === 0 && !searching ? (
+            <PanelState>No brothers match "{term}".</PanelState>
+          ) : (
+            results.map((m) => (
+              <motion.button
+                key={m.user_id}
+                type="button"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={() => {
+                  buzz();
+                  onOpen(m.user_id, m.display_name);
+                }}
+                className="w-full flex items-center gap-3 bg-white rounded-2xl p-3.5 text-slate-950 text-left shadow-lg shadow-black/20 active:bg-slate-50 transition-colors"
+              >
+                <Avatar name={m.display_name} />
+                <div className="min-w-0 flex-1">
+                  <span className="text-sm font-bold truncate block">{m.display_name}</span>
+                  <span className="text-xs text-slate-500">@{m.username}</span>
+                </div>
+                <span className="shrink-0 text-[10px] font-black uppercase tracking-wider text-amber-600 bg-amber-500/10 border border-amber-500/30 rounded-full px-2 py-1">
+                  new chat
+                </span>
+              </motion.button>
+            ))
+          )}
+        </div>
+      )}
+      {results === null && conversations.map((c) => (
         <motion.button
           key={c.user_id}
           type="button"

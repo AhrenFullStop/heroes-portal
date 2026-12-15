@@ -607,7 +607,7 @@ export default function PathPanel({ onDismiss }: { onDismiss?: () => void }) {
 
   return (
     <PanelMount className="h-full overflow-y-auto px-4 pt-4 pb-8 space-y-4">
-      <PanelHeader icon={Target} label="My Path" onDismiss={onDismiss} />
+      <PanelHeader icon={Target} label="My Goals" onDismiss={onDismiss} />
 
       <StreakHero streak={streak?.streak ?? 0} todayDone={streak?.today_done ?? false} />
 

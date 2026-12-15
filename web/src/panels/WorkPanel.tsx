@@ -51,7 +51,7 @@ export default function WorkPanel({ onDismiss }: { onDismiss?: () => void }) {
 
   return (
     <PanelMount className="h-full overflow-y-auto px-4 pt-4 pb-8 space-y-4">
-      <PanelHeader icon={Briefcase} label="Work" onDismiss={onDismiss} />
+      <PanelHeader icon={Briefcase} label="Opportunities" onDismiss={onDismiss} />
 
       <MicroLabel>Open opportunities</MicroLabel>
 
