@@ -217,10 +217,10 @@ coachRouter.patch('/cases/:id/assign', requireAdmin, async (req: Request, res: R
       if (c.rows.length === 0) { res.status(404).json({ error: 'Coach not found' }); return; }
     }
     const r = await pool.query(
-      `UPDATE coach_cases SET coach_id = $1,
-              status = CASE WHEN $1 IS NULL THEN 'open' ELSE 'claimed' END,
-              claimed_at = CASE WHEN $1 IS NULL THEN NULL ELSE COALESCE(claimed_at, now()) END
-       WHERE id = $2 RETURNING id`,
+      `UPDATE coach_cases SET coach_id = $1::integer,
+              status = CASE WHEN $1::integer IS NULL THEN 'open' ELSE 'claimed' END,
+              claimed_at = CASE WHEN $1::integer IS NULL THEN NULL ELSE COALESCE(claimed_at, now()) END
+       WHERE id = $2::integer RETURNING id`,
       [coachId, Number(req.params.id)]
     );
     if (r.rows.length === 0) { res.status(404).json({ error: 'Case not found' }); return; }
