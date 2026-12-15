@@ -23,7 +23,7 @@ function severityColor(s?: string | null): string {
   }
 }
 
-export function CoachDesk({ isAdmin }: { isAdmin: boolean }) {
+export function CoachDesk({ isAdmin, onOpenDm }: { isAdmin: boolean; onOpenDm?: (userId: number) => void }) {
   const [open, setOpen] = useState<CaseView[]>([]);
   const [mine, setMine] = useState<CaseView[]>([]);
   const [all, setAll] = useState<CaseView[]>([]);
@@ -121,6 +121,7 @@ export function CoachDesk({ isAdmin }: { isAdmin: boolean }) {
           isAdmin={isAdmin}
           coaches={coaches}
           onReallocate={reallocate}
+          onOpenDm={onOpenDm}
         />
       ))}
 
@@ -141,6 +142,7 @@ export function CoachDesk({ isAdmin }: { isAdmin: boolean }) {
               isAdmin
               coaches={coaches}
               onReallocate={reallocate}
+              onOpenDm={onOpenDm}
             />
           ))}
         </div>
@@ -150,7 +152,7 @@ export function CoachDesk({ isAdmin }: { isAdmin: boolean }) {
 }
 
 function CaseRow({
-  c, mode, active, onToggle, onClaim, onClose, isAdmin, coaches, onReallocate,
+  c, mode, active, onToggle, onClaim, onClose, isAdmin, coaches, onReallocate, onOpenDm,
 }: {
   c: CaseView;
   mode: 'open' | 'mine' | 'closed' | 'log';
@@ -161,6 +163,7 @@ function CaseRow({
   isAdmin?: boolean;
   coaches?: { id: number; display_name: string }[];
   onReallocate?: (id: number, coachId: number | null) => void;
+  onOpenDm?: (userId: number) => void;
 }) {
   return (
     <motion.div
@@ -198,14 +201,14 @@ function CaseRow({
       </div>
 
       {active && (mode === 'mine' || mode === 'closed' || mode === 'log') && (
-        <CaseDetail c={c} mode={mode} onClose={onClose} isAdmin={isAdmin} coaches={coaches} onReallocate={onReallocate} />
+        <CaseDetail c={c} mode={mode} onClose={onClose} isAdmin={isAdmin} coaches={coaches} onReallocate={onReallocate} onOpenDm={onOpenDm} />
       )}
     </motion.div>
   );
 }
 
 function CaseDetail({
-  c, mode, onClose, isAdmin, coaches, onReallocate,
+  c, mode, onClose, isAdmin, coaches, onReallocate, onOpenDm,
 }: {
   c: CaseView;
   mode: 'mine' | 'closed' | 'log';
@@ -213,6 +216,7 @@ function CaseDetail({
   isAdmin?: boolean;
   coaches?: { id: number; display_name: string }[];
   onReallocate?: (id: number, coachId: number | null) => void;
+  onOpenDm?: (userId: number) => void;
 }) {
   const [severity, setSeverity] = useState<string>(c.severity ?? 'medium');
   const [mood, setMood] = useState(c.mood ?? '');
@@ -244,12 +248,13 @@ function CaseDetail({
       </div>
 
       {/* Conversation happens in the DM thread with the member */}
-      <a
-        href={`/?dm=${c.user_id}`}
+      <button
+        type="button"
+        onClick={() => onOpenDm?.(c.user_id)}
         className="flex items-center gap-1.5 text-xs font-bold text-amber-400 hover:text-amber-300"
       >
         <Send size={12} /> Open chat with {c.member_name ?? 'member'}
-      </a>
+      </button>
 
       {mode === 'mine' && (
         <div className="space-y-2">

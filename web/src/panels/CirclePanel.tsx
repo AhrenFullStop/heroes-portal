@@ -6,6 +6,11 @@ import type { CircleComment, CirclePost } from '../../../shared/types';
 import { buzz, PanelHeader, PanelMount, PanelState } from './shared';
 import { MessagesPanel } from './MessagesPanel';
 
+// One-shot deep link: the coach desk sets this before opening Circle so the
+// messages view lands straight on the member's thread.
+let dmDeepLink: number | null = null;
+export function setDmDeepLink(userId: number): void { dmDeepLink = userId; }
+
 // CirclePost in shared/types.ts carries the original columns; the feed endpoint
 // adds votes/media fields which the UI reads.
 type FeedPost = CirclePost & {
@@ -309,8 +314,11 @@ function PostCard({
   );
 }
 
-export default function CirclePanel({ onDismiss, meId }: { onDismiss?: () => void; meId?: number }) {
-  const [view, setView] = useState<'feed' | 'messages'>('feed');
+export default function CirclePanel({ onDismiss, meId, initialDmUserId }: { onDismiss?: () => void; meId?: number; initialDmUserId?: number }) {
+  const [dmTarget] = useState<number | null>(initialDmUserId ?? dmDeepLink);
+  const [view, setView] = useState<'feed' | 'messages'>(dmTarget != null ? 'messages' : 'feed');
+  // Consume the deep link once mounted so a later reopen starts clean.
+  useEffect(() => { dmDeepLink = null; }, []);
   const [dmUnread, setDmUnread] = useState(0);
 
   useEffect(() => {
@@ -538,7 +546,7 @@ export default function CirclePanel({ onDismiss, meId }: { onDismiss?: () => voi
 
       {view === 'messages' ? (
         <div className="flex-1 min-h-0">
-          <MessagesPanel embedded />
+          <MessagesPanel embedded initialUserId={dmTarget ?? undefined} />
         </div>
       ) : (
       <div className="flex-1 overflow-y-auto px-4 pb-8 space-y-3">

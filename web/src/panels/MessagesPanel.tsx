@@ -33,8 +33,10 @@ function Avatar({ name, size = 'md' }: { name: string; size?: 'md' | 'lg' }) {
 
 function ConversationList({
   onOpen,
+  initialUserId,
 }: {
   onOpen: (userId: number, displayName: string) => void;
+  initialUserId?: number;
 }) {
   const [conversations, setConversations] = useState<DmConversation[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -51,6 +53,11 @@ function ConversationList({
         if (!alive) return;
         setConversations(r.conversations);
         setLoaded(true);
+        // Deep-link: coach desk / "open chat" jumps straight into the thread.
+        if (initialUserId != null) {
+          const c = r.conversations.find((x) => x.user_id === initialUserId);
+          if (c) onOpen(c.user_id, c.display_name);
+        }
       })
       .catch(() => {
         if (alive) {
@@ -311,8 +318,9 @@ function Thread({
   );
 }
 
-export function MessagesPanel({ onDismiss, embedded }: { onDismiss?: () => void; initialUserId?: number; embedded?: boolean }) {
+export function MessagesPanel({ onDismiss, embedded, initialUserId }: { onDismiss?: () => void; initialUserId?: number; embedded?: boolean }) {
   const [active, setActive] = useState<{ userId: number; displayName: string } | null>(null);
+  const [bootstrapped, setBootstrapped] = useState(false);
 
   return (
     <PanelMount className={embedded ? 'h-full flex flex-col min-h-0' : 'h-full flex flex-col'}>
@@ -329,7 +337,10 @@ export function MessagesPanel({ onDismiss, embedded }: { onDismiss?: () => void;
             onBack={() => setActive(null)}
           />
         ) : (
-          <ConversationList onOpen={(userId, displayName) => setActive({ userId, displayName })} />
+          <ConversationList
+            initialUserId={initialUserId}
+            onOpen={(userId, displayName) => setActive({ userId, displayName })}
+          />
         )}
       </div>
     </PanelMount>

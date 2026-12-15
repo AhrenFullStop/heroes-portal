@@ -253,7 +253,7 @@ function StatusPanel() {
   );
 }
 
-function AccountsPanel() {
+function AccountsPanel({ onOpenDm }: { onOpenDm?: (userId: number) => void }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -413,7 +413,7 @@ function AccountsPanel() {
         <h2 className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400 mb-2">
           Coach Desk
         </h2>
-        <CoachDesk isAdmin />
+        <CoachDesk isAdmin onOpenDm={onOpenDm} />
       </section>
     </div>
   );
@@ -977,7 +977,7 @@ const TABS: { id: AdminTab; label: string }[] = [
   { id: 'opportunities', label: 'Opportunities' },
 ];
 
-export default function Admin({ onExperienceMember }: { onExperienceMember: () => void }) {
+export default function Admin({ onExperienceMember, onOpenDm }: { onExperienceMember: () => void; onOpenDm?: (userId: number) => void }) {
   const [tab, setTab] = useState<AdminTab>('status');
 
   return (
@@ -1018,8 +1018,8 @@ export default function Admin({ onExperienceMember }: { onExperienceMember: () =
       </div>
 
       {tab === 'status' && <StatusPanel />}
-      {tab === 'accounts' && <AccountsPanel />}
-      {tab === 'persona' && <PersonaPanel />}
+      {tab === 'accounts' && <AccountsPanel onOpenDm={onOpenDm} />}
+            {tab === 'persona' && <PersonaPanel />}
       {tab === 'opportunities' && <OpportunitiesPanel />}
     </div>
   );

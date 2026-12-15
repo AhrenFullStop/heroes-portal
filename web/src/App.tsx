@@ -6,6 +6,7 @@ import Login from './pages/Login';
 import Chat from './pages/Chat';
 import Admin from './pages/Admin';
 import { PANEL_REGISTRY, type PanelId } from './panels';
+import { setDmDeepLink } from './panels/CirclePanel';
 import type { User } from '../../shared/types';
 
 type Page = 'chat' | 'circle' | 'tools' | 'admin';
@@ -96,7 +97,10 @@ export default function App() {
         return <Circle />;
       }
       case 'admin':
-        return <Admin onExperienceMember={enterMemberExperience} />;
+        return <Admin
+          onExperienceMember={enterMemberExperience}
+          onOpenDm={(userId) => { setDmDeepLink(userId); setPage('circle'); }}
+        />;
       case 'tools':
         return null; // Tools is a slide-up sheet overlay, not a page.
     }
