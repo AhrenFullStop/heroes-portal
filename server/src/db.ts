@@ -40,6 +40,12 @@ export function initSchema(): Promise<void> {
       }
       if (!sql) throw new Error('schema.sql not found in any known location');
       await pool.query(sql);
+      // Idempotent column additions for tables that already exist in live DBs
+      // (CREATE TABLE IF NOT EXISTS does not extend them).
+      await pool.query(`ALTER TABLE goals ADD COLUMN IF NOT EXISTS deadline date`);
+      // Coach tier (meeting decision): widen the users.role check to admit 'coach'.
+      await pool.query(`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check`);
+      await pool.query(`ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin','coach','alumnus'))`);
     })();
   }
   return schemaReady;

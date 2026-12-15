@@ -86,6 +86,7 @@ export interface GoalStep {
 export interface Goal {
   id: number;
   title: string;
+  deadline?: string | null;
   status: 'active' | 'done' | 'archived';
   created_at: string;
   done_at: string | null;

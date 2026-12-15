@@ -11,7 +11,7 @@ pathRouter.use(requireAuth);
 pathRouter.get('/goals', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const goalsRes = await pool.query(
-      `SELECT id, title, status, created_at::text, done_at::text FROM goals
+      `SELECT id, title, deadline::text, status, created_at::text, done_at::text FROM goals
        WHERE user_id = $1 ORDER BY (status = 'active') DESC, created_at DESC`,
       [req.user!.id]
     );
@@ -81,11 +81,27 @@ pathRouter.put('/steps/:id', async (req: Request, res: Response, next: NextFunct
 
 pathRouter.patch('/goals/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    // Partial edit: title and/or deadline (YYYY-MM-DD or null to clear).
     const title = (req.body?.title ?? '').toString().trim();
-    if (!title) { res.status(400).json({ error: 'title required' }); return; }
+    const hasDeadline = Object.prototype.hasOwnProperty.call(req.body ?? {}, 'deadline');
+    let deadline: string | null = null;
+    if (hasDeadline) {
+      const raw = (req.body?.deadline ?? '').toString().trim();
+      if (raw) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) { res.status(400).json({ error: 'deadline must be YYYY-MM-DD or null' }); return; }
+        deadline = raw;
+      }
+    }
+    if (!title && !hasDeadline) { res.status(400).json({ error: 'nothing to update' }); return; }
+    const sets: string[] = [];
+    const vals: unknown[] = [];
+    if (title) { sets.push(`title = $${vals.length + 1}`); vals.push(title); }
+    if (hasDeadline) { sets.push(`deadline = $${vals.length + 1}`); vals.push(deadline); }
+    vals.push(Number(req.params.id)); const idIdx = vals.length;
+    vals.push(req.user!.id); const userIdx = vals.length;
     const r = await pool.query(
-      "UPDATE goals SET title = $1 WHERE id = $2 AND user_id = $3 AND status = 'active' RETURNING id, title",
-      [title, Number(req.params.id), req.user!.id]
+      `UPDATE goals SET ${sets.join(', ')} WHERE id = $${idIdx} AND user_id = $${userIdx} AND status = 'active' RETURNING id, title, deadline::text`,
+      vals
     );
     if (r.rows.length === 0) { res.status(404).json({ error: 'Goal not found' }); return; }
     res.json({ goal: r.rows[0] });

@@ -94,6 +94,7 @@ interface GoalCardProps {
   /** Move a goal between active and done when the server flips its status. */
   onGoalStatus: (goalId: number, status: 'active' | 'done') => void;
   onRenamed: (goalId: number, title: string) => void;
+  onDeadlineChanged: (goalId: number, deadline: string | null) => void;
   onStepAdded: (goalId: number, step: GoalStep) => void;
   onDeleted: (goalId: number) => void;
   onError: (message: string) => void;
@@ -104,6 +105,7 @@ function GoalCard({
   onToggleStep,
   onGoalStatus,
   onRenamed,
+  onDeadlineChanged,
   onStepAdded,
   onDeleted,
   onError,
@@ -115,6 +117,7 @@ function GoalCard({
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState('');
+  const [deadlineValue, setDeadlineValue] = useState('');
   const [addingStep, setAddingStep] = useState(false);
   const [stepValue, setStepValue] = useState('');
   const [armed, setArmed] = useState(false);
@@ -143,26 +146,30 @@ function GoalCard({
   function startRename() {
     setMenuOpen(false);
     setRenameValue(goal.title);
+    setDeadlineValue(goal.deadline ?? '');
     setRenaming(true);
   }
 
   async function submitRename(e: React.FormEvent) {
     e.preventDefault();
     const title = renameValue.trim();
-    if (busy || !title || title === goal.title) {
+    const deadline = deadlineValue.trim() || null;
+    if (busy || (!title && !deadlineValue.trim()) || (title === goal.title && deadline === (goal.deadline ?? null))) {
       setRenaming(false);
       return;
     }
     setBusy(true);
     try {
-      const r = await patch<{ goal: { id: number; title: string } }>(`/path/goals/${goal.id}`, {
-        title,
-      });
+      const body: Record<string, unknown> = {};
+      if (title && title !== goal.title) body.title = title;
+      if (deadline !== (goal.deadline ?? null)) body.deadline = deadline;
+      const r = await patch<{ goal: { id: number; title: string; deadline?: string | null } }>(`/path/goals/${goal.id}`, body);
       buzz(10);
       onRenamed(goal.id, r.goal.title);
+      onDeadlineChanged(goal.id, deadline);
       setRenaming(false);
     } catch {
-      onError('Could not rename the goal. Try again.');
+      onError('Could not save the goal. Try again.');
     } finally {
       setBusy(false);
     }
@@ -247,14 +254,26 @@ function GoalCard({
           <Target size={16} className="text-amber-500 shrink-0 mt-0.5" />
           {renaming ? (
             <form onSubmit={submitRename} className="flex flex-1 min-w-0 items-center gap-1.5">
-              <input
-                autoFocus
-                value={renameValue}
-                onChange={(e) => setRenameValue(e.target.value)}
-                maxLength={120}
-                aria-label="Goal title"
-                className={field}
-              />
+              <div className="flex flex-1 min-w-0 flex-col gap-1.5">
+                <input
+                  autoFocus
+                  value={renameValue}
+                  onChange={(e) => setRenameValue(e.target.value)}
+                  maxLength={120}
+                  aria-label="Goal title"
+                  className={field}
+                />
+                <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Target date
+                  <input
+                    type="date"
+                    value={deadlineValue}
+                    onChange={(e) => setDeadlineValue(e.target.value)}
+                    aria-label="Goal target date"
+                    className="h-8 rounded-lg border border-slate-200 px-2 text-sm font-normal normal-case tracking-normal text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </label>
+              </div>
               <button
                 type="submit"
                 disabled={busy || !renameValue.trim()}
@@ -273,7 +292,14 @@ function GoalCard({
               </button>
             </form>
           ) : (
-            <h3 className="font-bold text-sm leading-snug break-words">{goal.title}</h3>
+            <div className="min-w-0">
+              <h3 className="font-bold text-sm leading-snug break-words">{goal.title}</h3>
+              {goal.deadline && (
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mt-0.5">
+                  by {new Date(goal.deadline + 'T00:00:00').toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' })}
+                </p>
+              )}
+            </div>
           )}
         </div>
         {!renaming && (
@@ -698,6 +724,9 @@ export default function PathPanel({ onDismiss }: { onDismiss?: () => void }) {
                 onRenamed={(id, newTitle) =>
                   setGoals((gs) => gs.map((x) => (x.id === id ? { ...x, title: newTitle } : x)))
                 }
+                onDeadlineChanged={(id, d) =>
+                  setGoals((gs) => gs.map((x) => (x.id === id ? { ...x, deadline: d } : x)))
+                }
                 onStepAdded={(id, step) =>
                   setGoals((gs) =>
                     gs.map((x) => (x.id === id ? { ...x, steps: [...x.steps, step] } : x))
@@ -755,6 +784,9 @@ export default function PathPanel({ onDismiss }: { onDismiss?: () => void }) {
                           setGoals((gs) =>
                             gs.map((x) => (x.id === id ? { ...x, title: newTitle } : x))
                           )
+                        }
+                        onDeadlineChanged={(id, d) =>
+                          setGoals((gs) => gs.map((x) => (x.id === id ? { ...x, deadline: d } : x)))
                         }
                         onStepAdded={(id, step) =>
                           setGoals((gs) =>
